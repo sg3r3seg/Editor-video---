@@ -23,7 +23,7 @@ const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); retu
 /* ---------------- state ---------------- */
 const S = { me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
 
-const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
+const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', speed:'speed', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
 const WORKSPACE_INFO = {
  media:['מדיה','ייבוא וניהול קובצי המדיה של הפרויקט. כרגע ניתן להעלות סרטוני MP4, MOV, M4V, WebM ו-MKV דרך פרויקטים.'],
  editing:['עריכה','סביבת העריכה כוללת כרגע תצוגה מקדימה, ניגון וציר זמן עם מסלולי וידאו, אנימציה, כתוביות ואודיו. כלים מתקדמים כמו חיתוך רב-מצלמתי ועריכת keyframes עדיין בפיתוח.'],
@@ -95,13 +95,13 @@ function relayout() {
 }
 
 /* ---------------- left panel ---------------- */
-function tabs() { const t = [['projects', 'פרויקטים'], ['plugins', 'פלאגינים'], ['color', 'צבע'], ['audio', 'אודיו'], ['export', 'ייצוא']]; if (installed('motion-clips')) t.push(['motion', 'Motion Clips']); if (installed('subtitles-clips')) t.push(['subs', 'כתוביות-קליפס']); return t; }
+function tabs() { const t = [['projects', 'פרויקטים'], ['plugins', 'פלאגינים'], ['speed', 'מהירות'], ['color', 'צבע'], ['audio', 'אודיו'], ['export', 'ייצוא']]; if (installed('motion-clips')) t.push(['motion', 'Motion Clips']); if (installed('subtitles-clips')) t.push(['subs', 'כתוביות-קליפס']); return t; }
 function renderLeft(soft) {
   const tb = $('#leftTabs'); if (!tabs().some((t) => t[0] === S.tab)) S.tab = 'projects';
   if (soft && (S.tab === 'projects' || S.tab === 'plugins')) return;
   if (soft && document.activeElement && $('#leftBody').contains(document.activeElement) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
   tb.replaceChildren(...tabs().map(([id, name]) => h('button', { class: S.tab === id ? 'on' : '', onclick: () => { S.tab = id; renderLeft(); } }, name)));
-  const body = $('#leftBody'); body.replaceChildren(...({ projects: panelProjects, plugins: panelPlugins, motion: panelMotion, subs: panelSubs, color: panelColor, audio: panelAudio, export: panelExport }[S.tab])());
+  const body = $('#leftBody'); body.replaceChildren(...({ projects: panelProjects, plugins: panelPlugins, motion: panelMotion, subs: panelSubs, color: panelColor, audio: panelAudio, export: panelExport, speed: panelSpeed }[S.tab])());
 }
 
 function panelProjects() {
@@ -158,6 +158,62 @@ function panelExport() {
   return [h('div',{class:'card'},h('h4',{},'ייצוא וידאו'),h('p',{},'הייצוא הנוכחי מפיק MP4. הגדרות הרזולוציה והפורמט המתקדמות עדיין בפיתוח.'),
     h('button',{class:'primary',onclick:()=>$('#exportBtn').click()},'ייצא MP4'),
     h('div',{class:'pill ok'},'MP4 · ייצוא קיים'))];
+}
+
+/* Speed controls — global project playback and export speed */
+const SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+function speedLabel(value) {
+  return Number(value).toFixed(2).replace(/\\.?0+$/, '') + '×';
+}
+function panelSpeed() {
+  if (!S.project || !S.plan) {
+    return [h('div', { class: 'card' },
+      h('h4', {}, 'Speed Studio'),
+      h('p', {}, 'פתח פרויקט כדי לבחור הילוך איטי או מהיר.'))];
+  }
+  const current = Math.min(4, Math.max(0.25, Number(S.plan.speed) || 1));
+  const speedInput = h('input', {
+    type: 'range', min: 0.25, max: 4, step: 0.05, value: current,
+    'aria-label': 'מהירות הסרטון',
+    oninput: (e) => {
+      const value = Number(e.target.value);
+      const label = $('#speedValue');
+      if (label) label.textContent = speedLabel(value);
+    },
+    onchange: (e) => {
+      const value = Math.min(4, Math.max(0.25, Number(e.target.value) || 1));
+      mutate((p) => { p.speed = value; });
+    }
+  });
+  return [
+    h('div', { class: 'card speed-card' },
+      h('h4', {}, 'Speed Studio'),
+      h('p', {}, 'בחר מהירות לסרטון. השינוי חל כרגע על כל הפרויקט, גם בתצוגה המקדימה וגם בייצוא MP4.'),
+      h('div', { class: 'speed-current' },
+        h('span', { class: 'muted' }, 'מהירות נוכחית'),
+        h('strong', { id: 'speedValue' }, speedLabel(current))),
+      speedInput,
+      h('div', { class: 'speed-groups' },
+        h('div', { class: 'muted small' }, 'הילוך איטי'),
+        h('div', { class: 'presets speed-grid' }, ...SPEED_PRESETS.filter(v => v < 1).map(value =>
+          h('button', {
+            class: 'speed-choice' + (Math.abs(current - value) < 0.001 ? ' active' : ''),
+            onclick: () => mutate((p) => { p.speed = value; })
+          }, speedLabel(value)))),
+        h('div', { class: 'muted small' }, 'רגיל ומהיר'),
+        h('div', { class: 'presets speed-grid' }, ...SPEED_PRESETS.filter(v => v >= 1).map(value =>
+          h('button', {
+            class: 'speed-choice' + (Math.abs(current - value) < 0.001 ? ' active' : ''),
+            onclick: () => mutate((p) => { p.speed = value; })
+          }, speedLabel(value))))),
+      h('div', { class: 'speed-duration' },
+        h('span', { class: 'muted' }, 'משך משוער לאחר שינוי המהירות'),
+        h('strong', {}, fmt(S.layout ? S.layout.tl.outDuration : S.project.meta.duration))),
+      h('button', {
+        onclick: () => mutate((p) => { p.speed = 1; })
+      }, 'איפוס למהירות רגילה · 1×')),
+    h('p', { class: 'muted small' }, 'אפשר לבחור בין 0.25× (איטי מאוד) ל־4× (מהיר פי ארבעה). שינוי מהירות לקטע בודד יתווסף בהמשך.')
+  ];
 }
 
 /* Motion Clips panel */
