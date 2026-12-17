@@ -98,7 +98,7 @@ function closeProject() { pause(); S.project = null; S.plan = null; S.layout = n
 async function openProject(id) {
   pause(); const p = await api('/api/projects/' + id); S.project = p; S.plan = p.plan; S.undo = []; S.sel = null; $('#undoBtn').disabled = true;
   video.src = `/api/projects/${id}/video`; await new Promise((r) => { video.onloadedmetadata = r; video.load(); });
-  S.outT = 0; renderAll(); relayout(); S.tab = 'projects'; renderLeft();
+  S.outT = 0; renderAll(); relayout(); S.tab = 'projects'; renderLeft(); if (matchMedia('(max-width:900px)').matches) setDock('chat');
 }
 
 function panelPlugins() {
@@ -212,7 +212,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------------- timeline ---------------- */
 const HEADS = [['V3', 'כתוביות'], ['V2', 'Motion'], ['V1', 'וידאו'], ['A1', 'אודיו']];
-function ppsNow() { if (!S.layout) return 50; const w = $('#tlScroll').clientWidth - 40; const fit = w / Math.max(1, S.layout.tl.outDuration); return Math.min(fit * S.zoom, 14000 / Math.max(1, S.layout.tl.outDuration)); }
+function ppsNow() { if (!S.layout) return 50; const w = Math.max(300, $('#tlScroll').clientWidth - 40); const fit = w / Math.max(1, S.layout.tl.outDuration); return Math.min(fit * S.zoom, 14000 / Math.max(1, S.layout.tl.outDuration)); }
 $('#zoom').oninput = (e) => { S.zoom = +e.target.value; renderTimeline(); };
 $('#tlHeads').replaceChildren(...HEADS.map(([a, b], i) => h('div', { class: i === 3 ? 'a' : '' }, a + ' · ' + b)));
 function renderTimeline() {
@@ -221,7 +221,7 @@ function renderTimeline() {
   const ruler = h('div', { class: 'ruler' }); const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pps >= 70) || 300;
   for (let t = 0; t <= L.tl.outDuration + 0.01; t += step) ruler.append(h('i', { style: `left:${t * pps}px` }, fmt(t).replace(/\.0$/, '')));
   const onRuler = (e) => { const r = ruler.getBoundingClientRect(); pause(); seekOut((e.clientX - r.left) / pps); };
-  ruler.onmousedown = (e) => { onRuler(e); const mv = (ev) => onRuler(ev); const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+  ruler.onpointerdown = (e) => { onRuler(e); const mv = (ev) => onRuler(ev); const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); };
   // V3
   const seen = new Set(); const v3 = h('div', { class: 'track' });
   for (const s of L.states) { if (seen.has(s.chunk)) continue; seen.add(s.chunk); const a = L.tl.srcToOut(s.chunk.start), b = L.tl.srcToOut(s.chunk.end); v3.append(h('div', { class: 'blk v3', dir: 'auto', style: `left:${a * pps}px;width:${Math.max(4, (b - a) * pps)}px` }, s.chunk.text)); }
@@ -237,13 +237,13 @@ function renderTimeline() {
 }
 function labelOf(c) { const k = c.type === 'button' ? (c.text || (M.KINDS[c.kind] || {}).label || '') : c.text || ''; return ({ button: '▣ ', typed: '⌨ ', title: 'T ', boom: '✸ ', transition: '▤ ' }[c.type] || '') + k; }
 function dragClip(el, c, pps) {
-  el.onmousedown = (e) => {
+  el.onpointerdown = (e) => {
     e.preventDefault(); S.sel = c.id; $('#tlInner').querySelectorAll('.v2').forEach((x) => x.classList.toggle('sel', x === el)); if (S.tab === 'motion') renderLeft();
     const resize = e.target.classList.contains('h'); const x0 = e.clientX, o0 = c.o0, d0 = c.o1 - c.o0; let moved = false;
     const mv = (ev) => { moved = true; const dx = (ev.clientX - x0) / pps; if (resize) el.style.width = Math.max(10, Math.max(0.8, d0 + dx) * pps) + 'px'; else el.style.left = Math.max(0, o0 + dx) * pps + 'px'; el._dx = dx; };
-    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (!moved) { if (S.tab === 'motion') renderLeft(); return; } const dx = el._dx || 0;
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (!moved) { if (S.tab === 'motion') renderLeft(); return; } const dx = el._dx || 0;
       mutate((p) => { const o = p.overlays.find((x) => x.id === c.id); if (!o) return; if (resize) o.duration = Math.min(12, Math.max(0.8, d0 + dx)); else o.start = S.layout.tl.outToSrc(Math.max(0, o0 + dx)); }); if (S.tab === 'motion') renderLeft(); };
-    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   };
 }
 function drawWave(cv, pps) {
@@ -291,5 +291,8 @@ function renderAll() {
   $('#emptyMsg').classList.toggle('hidden', on); if (!on) { renderTimeline(); ctx.clearRect(0, 0, ovl.width, ovl.height); screen.style.width = '320px'; screen.style.height = '200px'; }
   renderLeft();
 }
+document.querySelectorAll('#mnav button').forEach((b) => b.onclick = () => setDock(b.dataset.m));
+function setDock(m) { document.body.dataset.m = m; document.querySelectorAll('#mnav button').forEach((x) => x.classList.toggle('on', x.dataset.m === m)); if (m === 'tl') requestAnimationFrame(() => { renderTimeline(); updateClock(); }); if (m === 'tools') renderLeft(); requestAnimationFrame(() => { sizeScreen(); draw(); }); }
+setDock('chat'); window.addEventListener('orientationchange', () => setTimeout(() => { sizeScreen(); draw(); renderTimeline(); }, 300));
 setMode(false); boot();
 })();
