@@ -1,0 +1,295 @@
+(() => {
+const M = window.Motion;
+const $ = (s) => document.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') e.style.cssText = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+async function api(url, opts = {}) {
+  const o = { credentials: 'same-origin', ...opts };
+  if (o.body && !(o.body instanceof FormData)) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(o.body); }
+  const r = await fetch(url, o); let j = {}; try { j = await r.json(); } catch {}
+  if (r.status === 401 && !url.includes('/login') && !url.includes('/register')) { showAuth(); throw new Error('צריך להתחבר'); }
+  if (!r.ok) throw new Error(j.error || 'שגיאה');
+  return j;
+}
+const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return String(m).padStart(2, '0') + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
+
+/* ---------------- state ---------------- */
+const S = { me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+const video = $('#video'), ovl = $('#ovl'), screen = $('#screen');
+const ctx = ovl.getContext('2d');
+
+/* ---------------- auth ---------------- */
+let regMode = false;
+function showAuth() { $('#app').classList.add('hidden'); $('#auth').classList.remove('hidden'); }
+function setMode(reg) { regMode = reg; $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authBtn').textContent = reg ? 'צור חשבון' : 'התחבר'; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password'; $('#authErr').textContent = ''; }
+$('#tabLogin').onclick = () => setMode(false); $('#tabReg').onclick = () => setMode(true);
+$('#authForm').onsubmit = async (e) => {
+  e.preventDefault(); $('#authErr').textContent = '';
+  try { await api(regMode ? '/api/register' : '/api/login', { method: 'POST', body: { username: $('#authUser').value, password: $('#authPass').value } }); $('#authPass').value = ''; await boot(); }
+  catch (er) { $('#authErr').textContent = er.message; }
+};
+$('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); pause(); S.project = null; S.plan = null; location.reload(); };
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  try { S.me = await api('/api/me'); } catch { return showAuth(); }
+  $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#userName').textContent = S.me.username;
+  await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
+  await Promise.all([loadPlugins(), loadProjects()]);
+  renderLeft(); renderChips(); renderAll();
+  if (!S.chatInit) { S.chatInit = true; say('ai', 'היי ' + S.me.username + '! פתח פרויקט (או העלה סרטון חדש) וכתוב לי מה לערוך. ' + (S.me.ai ? '' : '\n(בשרת הזה עוד לא הוגדר מפתח Claude, לכן אבין רק בקשות פשוטות.)')); }
+}
+async function loadPlugins() { S.plugins = await api('/api/plugins'); }
+async function loadProjects() { S.projects = await api('/api/projects'); }
+const installed = (id) => S.plugins.some((p) => p.id === id && p.installed);
+
+/* ---------------- plan helpers ---------------- */
+function snapshot() { S.undo.push(JSON.stringify(S.plan)); if (S.undo.length > 60) S.undo.shift(); $('#undoBtn').disabled = false; }
+let saveT;
+function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (S.project) api(`/api/projects/${S.project.id}/plan`, { method: 'PUT', body: { plan: S.plan } }).catch(() => {}); }, 500); }
+function mutate(fn, opts = {}) { if (!S.plan) return; if (!opts.nosnap) snapshot(); fn(S.plan); relayout(); persist(); }
+function setPlan(plan) { S.plan = plan; relayout(); }
+$('#undoBtn').onclick = undo;
+function undo() { if (!S.undo.length) return; S.plan = JSON.parse(S.undo.pop()); $('#undoBtn').disabled = !S.undo.length; relayout(); persist(); }
+
+function relayout() {
+  if (!S.project) return;
+  const m = S.project.meta; S.layout = M.computeLayout(S.plan, m.duration, m.width, m.height);
+  sizeScreen(); renderTimeline(); renderLeft(true); $('#tcTotal').textContent = '/ ' + fmt(S.layout.tl.outDuration);
+  video.playbackRate = S.layout.tl.speed; video.style.objectFit = S.plan.fit === 'blur' && S.plan.aspect !== 'original' ? 'contain' : 'cover';
+  if (!S.playing) { const g = S.layout.tl.segs; const t = video.currentTime; if (!g.some((x) => t >= x.s - 0.05 && t <= x.e)) video.currentTime = g[0].s; }
+  updateClock(); draw();
+}
+
+/* ---------------- left panel ---------------- */
+function tabs() { const t = [['projects', 'פרויקטים'], ['plugins', 'פלאגינים']]; if (installed('motion-clips')) t.push(['motion', 'Motion Clips']); if (installed('subtitles-clips')) t.push(['subs', 'כתוביות-קליפס']); return t; }
+function renderLeft(soft) {
+  const tb = $('#leftTabs'); if (!tabs().some((t) => t[0] === S.tab)) S.tab = 'projects';
+  if (soft && (S.tab === 'projects' || S.tab === 'plugins')) return;
+  if (soft && document.activeElement && $('#leftBody').contains(document.activeElement) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  tb.replaceChildren(...tabs().map(([id, name]) => h('button', { class: S.tab === id ? 'on' : '', onclick: () => { S.tab = id; renderLeft(); } }, name)));
+  const body = $('#leftBody'); body.replaceChildren(...({ projects: panelProjects, plugins: panelPlugins, motion: panelMotion, subs: panelSubs }[S.tab])());
+}
+
+function panelProjects() {
+  const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
+  return [file, h('button', { class: 'primary', onclick: () => file.click() }, '+ פרויקט חדש (העלאת סרטון)'), h('div', { id: 'upStatus', class: 'muted small' }),
+    h('div', { class: 'plist' }, S.projects.length ? S.projects.map((p) => h('div', { class: 'item' + (S.project && S.project.id === p.id ? ' on' : ''), onclick: () => openProject(p.id) },
+      h('b', { dir: 'auto' }, p.name), h('small', {}, fmt(p.meta.duration)), h('button', { class: 'ghost danger', title: 'מחק', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('p', { class: 'muted' }, 'אין לך פרויקטים עדיין. העלה סרטון כדי להתחיל.')]),
+    h('p', { class: 'muted small' }, 'הפרויקטים האלה פרטיים: רק אתה רואה אותם.')];
+}
+function newProject(f) {
+  const st = $('#upStatus'); const fd = new FormData(); fd.append('video', f); fd.append('name', f.name);
+  const x = new XMLHttpRequest(); x.open('POST', '/api/projects'); x.upload.onprogress = (e) => { if (st) st.textContent = 'מעלה… ' + Math.round((e.loaded / e.total) * 100) + '%'; };
+  x.onload = async () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) { await loadProjects(); await openProject(j.id); } else if (st) st.textContent = j.error || 'ההעלאה נכשלה'; };
+  x.onerror = () => { if (st) st.textContent = 'ההעלאה נכשלה'; }; if (st) st.textContent = 'מעלה…'; x.send(fd);
+}
+async function delProject(p) { if (!confirm('למחוק את "' + p.name + '"? אי אפשר לשחזר.')) return; await api('/api/projects/' + p.id, { method: 'DELETE' }); if (S.project && S.project.id === p.id) closeProject(); await loadProjects(); renderLeft(); }
+function closeProject() { pause(); S.project = null; S.plan = null; S.layout = null; video.removeAttribute('src'); video.load(); renderAll(); }
+
+async function openProject(id) {
+  pause(); const p = await api('/api/projects/' + id); S.project = p; S.plan = p.plan; S.undo = []; S.sel = null; $('#undoBtn').disabled = true;
+  video.src = `/api/projects/${id}/video`; await new Promise((r) => { video.onloadedmetadata = r; video.load(); });
+  S.outT = 0; renderAll(); relayout(); S.tab = 'projects'; renderLeft();
+}
+
+function panelPlugins() {
+  return [h('p', { class: 'muted small' }, 'התקן פלאגינים כדי להוסיף יכולות לעורך ול-Claude. הם נשמרים בחשבון שלך.'), ...S.plugins.map((p) => h('div', { class: 'card' },
+    h('div', { class: 'row' }, h('h4', {}, p.name), h('span', { class: 'pill' + (p.installed ? ' ok' : '') }, p.installed ? 'מותקן' : 'v' + p.version)),
+    h('p', {}, p.description), h('div', { class: 'row' }, p.features.map((f) => h('span', { class: 'pill' }, f))),
+    h('button', { class: p.installed ? '' : 'primary', onclick: async () => { await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' }); await loadPlugins(); S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : 'subs'); renderLeft(); renderChips(); if (S.project) { S.project.plan = S.plan; relayout(); } } }, p.installed ? 'הסר' : 'התקן'))) ];
+}
+
+/* Motion Clips panel */
+const PRESETS = [
+  ['הירשם · יוטיוב', { type: 'button', kind: 'subscribe', platform: 'youtube' }], ['עקוב · טיקטוק', { type: 'button', kind: 'follow', platform: 'tiktok' }],
+  ['לייק · יוטיוב', { type: 'button', kind: 'like', platform: 'youtube' }], ['עקוב · אינסטגרם', { type: 'button', kind: 'follow', platform: 'instagram' }],
+  ['הצטרפו · וואטסאפ', { type: 'button', kind: 'join', platform: 'whatsapp' }], ['שמור · אינסטגרם', { type: 'button', kind: 'save', platform: 'instagram' }],
+  ['טקסט מוקלד', { type: 'typed', text: 'כתבו כאן טקסט', duration: 4, pos: 'top' }], ['כותרת', { type: 'title', text: 'כותרת', duration: 3, pos: 'top' }],
+  ['בום', { type: 'boom', text: 'בום!', duration: 1.6, pos: 'center' }], ['מעבר OBS', { type: 'transition', text: '', duration: 1.6, pos: 'center', color: '#7c3aed' }],
+];
+function addClip(pre) {
+  if (!S.project) return; const id = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const c = { id, duration: 3, pos: 'bottom', platform: 'generic', kind: 'follow', text: '', color: '', ...pre, start: S.layout.tl.outToSrc(S.outT) };
+  mutate((p) => p.overlays.push(c)); S.sel = id; renderLeft(); renderTimeline();
+}
+function panelMotion() {
+  const sel = S.plan && S.plan.overlays.find((o) => o.id === S.sel);
+  const out = [h('div', { class: 'muted small' }, S.project ? 'מוסיף בנקודת ההשמעה הנוכחית:' : 'פתח פרויקט כדי להוסיף אנימציות.'),
+    h('div', { class: 'presets' }, PRESETS.map(([n, pre]) => h('button', { disabled: !S.project, onclick: () => addClip(pre) }, n)))];
+  if (sel) {
+    const ch = (k, fn) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) o[k] = fn ? fn(e.target.value) : e.target.value; });
+    out.push(h('div', { class: 'card' }, h('h4', {}, 'מאפייני האנימציה'),
+      sel.type === 'button' ? h('label', { class: 'field' }, 'סוג', h('select', { onchange: ch('kind') }, Object.entries(M.KINDS).map(([k, v]) => h('option', { value: k, selected: sel.kind === k }, v.label)))) : null,
+      sel.type === 'button' ? h('label', { class: 'field' }, 'פלטפורמה', h('select', { onchange: ch('platform') }, Object.keys(M.PLATFORM_COLORS).map((k) => h('option', { value: k, selected: sel.platform === k }, k)))) : null,
+      h('label', { class: 'field' }, 'טקסט (ריק = ברירת מחדל)', h('input', { value: sel.text || '', maxlength: 80, dir: 'auto', onchange: ch('text') })),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'משך (שניות)', h('input', { type: 'number', min: 0.8, max: 12, step: 0.1, value: sel.duration, onchange: ch('duration', Number) })),
+        h('label', { class: 'field' }, 'מיקום', h('select', { onchange: ch('pos') }, [['top', 'למעלה'], ['center', 'אמצע'], ['bottom', 'למטה']].map(([v, n]) => h('option', { value: v, selected: sel.pos === v }, n))))),
+      h('label', { class: 'field' }, 'צבע', h('input', { type: 'color', value: sel.color || '#7c3aed', onchange: ch('color') })),
+      h('button', { class: 'danger', onclick: delSel }, 'מחק אנימציה')));
+  }
+  return out;
+}
+function delSel() { if (!S.sel) return; mutate((p) => { p.overlays = p.overlays.filter((o) => o.id !== S.sel); }); S.sel = null; renderLeft(); }
+
+/* Subtitles panel */
+function panelSubs() {
+  const sub = S.plan && S.plan.subtitles; if (!sub) return [h('p', { class: 'muted' }, 'פתח פרויקט כדי לערוך כתוביות.')];
+  const set = (k, fn) => (e) => mutate((p) => { p.subtitles[k] = fn ? fn(e.target) : e.target.value; });
+  const srt = h('input', { type: 'file', accept: '.srt', class: 'hidden', onchange: async () => { const t = await srt.files[0].text(); try { const r = await api(`/api/projects/${S.project.id}/srt`, { method: 'POST', body: { srt: t } }); snapshot(); setPlan(r.plan); persistNow(); renderLeft(); } catch (e) { say('note', e.message); } } });
+  const caps = S.plan.captions;
+  return [h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: sub.enabled, style: 'width:auto;flex:0', onchange: set('enabled', (t) => t.checked) }), 'כתוביות פעילות'),
+    h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !S.project, onclick: transcribeNow }, 'תמלל אוטומטית'), h('button', { disabled: !S.project, onclick: () => srt.click() }, 'ייבוא SRT'), srt),
+    S.me.stt ? null : h('p', { class: 'muted small' }, 'בשרת הזה אין עדיין מפתח תמלול (ELEVENLABS_API_KEY או OPENAI_API_KEY). אפשר לייבא SRT.'),
+    h('div', { class: 'card' },
+      h('label', { class: 'field' }, 'סגנון', h('select', { onchange: set('style') }, [['karaoke', 'קראוקי (מילה במילה)'], ['classic', 'קלאסי (רקע שחור)'], ['outline', 'קווי מתאר']].map(([v, n]) => h('option', { value: v, selected: sub.style === v }, n)))),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, 'צבע הדגשה', h('input', { type: 'color', value: sub.color, onchange: set('color') })), h('label', { class: 'field' }, 'מיקום', h('select', { onchange: set('pos') }, [['top', 'למעלה'], ['center', 'אמצע'], ['bottom', 'למטה']].map(([v, n]) => h('option', { value: v, selected: sub.pos === v }, n))))),
+      h('label', { class: 'field' }, 'גודל', h('input', { type: 'range', min: 0.6, max: 1.8, step: 0.05, value: sub.size, onchange: set('size', (t) => +t.value) }))),
+    h('div', { class: 'muted small' }, caps.length ? `${caps.length} שורות. לחיצה על שורה מקפיצה אליה:` : 'אין כתוביות עדיין.'),
+    ...caps.slice(0, 250).map((c, i) => h('div', { class: 'row' }, h('button', { class: 'ghost', style: 'padding:2px 6px', onclick: () => seekSrc(c.start) }, fmt(c.start)),
+      h('input', { value: c.text, dir: 'auto', onchange: (e) => mutate((p) => { p.captions[i].text = e.target.value; delete p.captions[i].words; }) })))];
+}
+function persistNow() { clearTimeout(saveT); if (S.project) api(`/api/projects/${S.project.id}/plan`, { method: 'PUT', body: { plan: S.plan } }).catch(() => {}); }
+async function transcribeNow() {
+  say('note', 'מתמלל…'); try { const r = await api(`/api/projects/${S.project.id}/transcribe`, { method: 'POST' }); snapshot(); setPlan(r.plan); say('note', `נוצרו ${r.plan.captions.length} שורות כתוביות`); renderLeft(); } catch (e) { say('note', e.message); }
+}
+
+/* ---------------- monitor / playback ---------------- */
+function sizeScreen() {
+  if (!S.layout) return; const box = $('#monitor').getBoundingClientRect(); const aw = box.width - 24, ah = box.height - 24; const r = S.layout.W / S.layout.H;
+  let w = Math.min(aw, ah * r), hh = w / r; if (w < 10) return;
+  screen.style.width = w + 'px'; screen.style.height = hh + 'px';
+  const d = Math.min(2, window.devicePixelRatio || 1); ovl.width = Math.round(w * d); ovl.height = Math.round(hh * d);
+}
+window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline(); });
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height); if (!S.layout) return;
+  const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
+  for (const c of L.clips) if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); M.drawClip(ctx, c.box, c, t - c.o0); ctx.restore(); }
+  const st = L.states.find((s) => t >= s.o0 && t < s.o1);
+  if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
+}
+function updateClock() {
+  const L = S.layout; if (!L) return; S.outT = Math.min(L.tl.outDuration, L.tl.srcToOut(video.currentTime));
+  $('#tc').textContent = fmt(S.outT); $('#scrub').value = Math.round((S.outT / L.tl.outDuration) * 1000);
+  const ph = $('#playhead'); if (ph) ph.style.left = S.outT * ppsNow() + 'px';
+}
+function tick() {
+  if (!S.layout) return;
+  if (S.playing) {
+    const segs = S.layout.tl.segs, t = video.currentTime; const i = segs.findIndex((g) => t >= g.s - 0.03 && t < g.e);
+    if (i < 0) { const nx = segs.find((g) => g.s > t); if (nx) video.currentTime = nx.s; else endPlay(); }
+    else if (t >= segs[i].e - 0.05) { if (segs[i + 1]) video.currentTime = segs[i + 1].s; else endPlay(); }
+    else if (video.ended) endPlay();
+  }
+  updateClock(); draw(); if (S.playing) requestAnimationFrame(tick);
+}
+function endPlay() { pause(); video.currentTime = S.layout.tl.segs[S.layout.tl.segs.length - 1].e; S.outT = S.layout.tl.outDuration; $('#scrub').value = 1000; }
+function play() { if (!S.layout) return; if (S.outT >= S.layout.tl.outDuration - 0.05) seekOut(0); S.playing = true; video.playbackRate = S.layout.tl.speed; video.play().catch(() => { S.playing = false; }); $('#playBtn').textContent = '❚❚'; requestAnimationFrame(tick); }
+function pause() { S.playing = false; video.pause(); $('#playBtn').textContent = '▶'; }
+function seekOut(t) { if (!S.layout) return; const o = Math.max(0, Math.min(S.layout.tl.outDuration, t)); video.currentTime = S.layout.tl.outToSrc(o); S.outT = o; updateClock(); draw(); }
+function seekSrc(t) { if (!S.layout) return; seekOut(S.layout.tl.srcToOut(t)); }
+video.addEventListener('seeked', () => { if (!S.playing) { updateClock(); draw(); } });
+$('#playBtn').onclick = () => (S.playing ? pause() : play());
+$('#scrub').oninput = (e) => { pause(); seekOut((e.target.value / 1000) * S.layout.tl.outDuration); };
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !typing) { e.preventDefault(); undo(); }
+  if (typing || !S.project) return;
+  if (e.code === 'Space') { e.preventDefault(); S.playing ? pause() : play(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') delSel();
+  if (e.key === 'ArrowLeft') seekOut(S.outT - 1 / 30); if (e.key === 'ArrowRight') seekOut(S.outT + 1 / 30);
+});
+
+/* ---------------- timeline ---------------- */
+const HEADS = [['V3', 'כתוביות'], ['V2', 'Motion'], ['V1', 'וידאו'], ['A1', 'אודיו']];
+function ppsNow() { if (!S.layout) return 50; const w = $('#tlScroll').clientWidth - 40; const fit = w / Math.max(1, S.layout.tl.outDuration); return Math.min(fit * S.zoom, 14000 / Math.max(1, S.layout.tl.outDuration)); }
+$('#zoom').oninput = (e) => { S.zoom = +e.target.value; renderTimeline(); };
+$('#tlHeads').replaceChildren(...HEADS.map(([a, b], i) => h('div', { class: i === 3 ? 'a' : '' }, a + ' · ' + b)));
+function renderTimeline() {
+  const inner = $('#tlInner'); if (!S.layout) { inner.replaceChildren(); return; }
+  const L = S.layout, pps = ppsNow(), W = Math.ceil(L.tl.outDuration * pps) + 20; inner.style.width = W + 'px';
+  const ruler = h('div', { class: 'ruler' }); const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => s * pps >= 70) || 300;
+  for (let t = 0; t <= L.tl.outDuration + 0.01; t += step) ruler.append(h('i', { style: `left:${t * pps}px` }, fmt(t).replace(/\.0$/, '')));
+  const onRuler = (e) => { const r = ruler.getBoundingClientRect(); pause(); seekOut((e.clientX - r.left) / pps); };
+  ruler.onmousedown = (e) => { onRuler(e); const mv = (ev) => onRuler(ev); const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+  // V3
+  const seen = new Set(); const v3 = h('div', { class: 'track' });
+  for (const s of L.states) { if (seen.has(s.chunk)) continue; seen.add(s.chunk); const a = L.tl.srcToOut(s.chunk.start), b = L.tl.srcToOut(s.chunk.end); v3.append(h('div', { class: 'blk v3', dir: 'auto', style: `left:${a * pps}px;width:${Math.max(4, (b - a) * pps)}px` }, s.chunk.text)); }
+  // V2
+  const v2 = h('div', { class: 'track' });
+  for (const c of L.clips) { const el = h('div', { class: 'blk v2' + (S.sel === c.id ? ' sel' : ''), style: `left:${c.o0 * pps}px;width:${Math.max(10, (c.o1 - c.o0) * pps)}px`, title: 'גרור להזזה' }, labelOf(c), h('span', { class: 'h' })); dragClip(el, c, pps); v2.append(el); }
+  // V1
+  const v1 = h('div', { class: 'track' }); const sw = (S.project.meta.duration / L.tl.speed) * pps;
+  for (const g of L.tl.segs) v1.append(h('div', { class: 'blk v1', style: `left:${g.o * pps}px;width:${((g.e - g.s) / L.tl.speed) * pps}px;` + (S.project.meta.strip ? `background-image:url(/api/projects/${S.project.id}/strip.jpg);background-size:${sw}px 100%;background-position:${-(g.s / L.tl.speed) * pps}px 0` : '') }));
+  // A1
+  const a1 = h('div', { class: 'track a' }); const cv = h('canvas'); cv.width = Math.min(W, 16000); cv.height = 56; a1.append(cv); drawWave(cv, pps);
+  inner.replaceChildren(ruler, v3, v2, v1, a1, h('div', { class: 'playhead', id: 'playhead', style: `left:${S.outT * pps}px` }));
+}
+function labelOf(c) { const k = c.type === 'button' ? (c.text || (M.KINDS[c.kind] || {}).label || '') : c.text || ''; return ({ button: '▣ ', typed: '⌨ ', title: 'T ', boom: '✸ ', transition: '▤ ' }[c.type] || '') + k; }
+function dragClip(el, c, pps) {
+  el.onmousedown = (e) => {
+    e.preventDefault(); S.sel = c.id; $('#tlInner').querySelectorAll('.v2').forEach((x) => x.classList.toggle('sel', x === el)); if (S.tab === 'motion') renderLeft();
+    const resize = e.target.classList.contains('h'); const x0 = e.clientX, o0 = c.o0, d0 = c.o1 - c.o0; let moved = false;
+    const mv = (ev) => { moved = true; const dx = (ev.clientX - x0) / pps; if (resize) el.style.width = Math.max(10, Math.max(0.8, d0 + dx) * pps) + 'px'; else el.style.left = Math.max(0, o0 + dx) * pps + 'px'; el._dx = dx; };
+    const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (!moved) { if (S.tab === 'motion') renderLeft(); return; } const dx = el._dx || 0;
+      mutate((p) => { const o = p.overlays.find((x) => x.id === c.id); if (!o) return; if (resize) o.duration = Math.min(12, Math.max(0.8, d0 + dx)); else o.start = S.layout.tl.outToSrc(Math.max(0, o0 + dx)); }); if (S.tab === 'motion') renderLeft(); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  };
+}
+function drawWave(cv, pps) {
+  const g = cv.getContext('2d'), pk = S.project.meta.peaks || [], L = S.layout, D = S.project.meta.duration; g.clearRect(0, 0, cv.width, cv.height);
+  if (!pk.length) { g.fillStyle = '#6b6b78'; g.font = '12px sans-serif'; g.fillText('אין אודיו', 8, 30); return; }
+  g.fillStyle = '#3fbf94'; const sc = cv.width / (L.tl.outDuration * pps);
+  for (let x = 0; x < cv.width; x++) { const ot = x / sc / pps; const st = L.tl.outToSrc(ot); const i = Math.min(pk.length - 1, Math.floor((st / D) * pk.length)); const v = Math.max(1, pk[i] * 26); g.fillRect(x, 28 - v, 1, v * 2); }
+}
+
+/* ---------------- chat ---------------- */
+function say(who, text) { const c = $('#chat'); c.append(h('div', { class: 'msg ' + who, dir: 'auto' }, text)); c.scrollTop = c.scrollHeight; }
+function renderChips() {
+  const ex = ['תהפוך ל-9:16', 'תחתוך שקטים']; if (installed('subtitles-clips')) ex.push('תוסיף כתוביות'); if (installed('motion-clips')) ex.push('תוסיף כפתור הירשם', 'תוסיף בום באמצע');
+  $('#chips').replaceChildren(...ex.map((t) => h('button', { type: 'button', onclick: () => { $('#prompt').value = t; $('#prompt').focus(); } }, t)));
+}
+$('#promptForm').onsubmit = async (e) => {
+  e.preventDefault(); const pr = $('#prompt').value.trim(); if (!pr || !S.project || S.busy) return;
+  S.busy = true; $('#sendBtn').disabled = true; say('me', pr); $('#prompt').value = ''; const wait = h('div', { class: 'msg note' }, 'Claude חושב…'); $('#chat').append(wait);
+  try {
+    const r = await api(`/api/projects/${S.project.id}/plan`, { method: 'POST', body: { prompt: pr, plan: S.plan } });
+    wait.remove(); snapshot(); setPlan(r.plan); say('ai', r.reply || 'בוצע'); (r.notes || []).forEach((n) => say('note', n)); renderLeft(); seekOut(S.outT);
+  } catch (er) { wait.remove(); say('note', er.message); }
+  S.busy = false; $('#sendBtn').disabled = false;
+};
+$('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#promptForm').requestSubmit(); } });
+
+/* ---------------- export ---------------- */
+$('#exportBtn').onclick = async () => {
+  if (!S.project) return; pause(); const card = $('#modalCard'); $('#modal').classList.remove('hidden');
+  const bar = h('i'); card.replaceChildren(h('h3', { style: 'margin:0' }, 'מייצא את הסרטון…'), h('div', { class: 'bar' }, bar), h('div', { class: 'muted small', id: 'expMsg' }, 'זה יכול לקחת כמה דקות, אפשר להשאיר את החלון פתוח.'));
+  try {
+    const { job } = await api(`/api/projects/${S.project.id}/render`, { method: 'POST', body: { plan: S.plan } });
+    for (;;) { await new Promise((r) => setTimeout(r, 1000)); const j = await api(`/api/projects/${S.project.id}/jobs/${job}`); bar.style.width = j.pct + '%'; if (j.status === 'error') throw new Error(j.error); if (j.status === 'done') break; }
+    const url = `/api/projects/${S.project.id}/output.mp4`;
+    card.replaceChildren(h('h3', { style: 'margin:0' }, 'הסרטון מוכן'), h('video', { src: url + '?t=' + Date.now(), controls: true, playsinline: true }),
+      h('div', { class: 'row' }, h('a', { href: url + '?download=1', style: 'text-decoration:none;flex:1' }, h('button', { class: 'primary', style: 'width:100%' }, 'הורד MP4')), h('button', { onclick: closeModal }, 'סגור')));
+  } catch (e) { card.replaceChildren(h('h3', { style: 'margin:0' }, 'הייצוא נכשל'), h('p', { class: 'err' }, e.message), h('button', { onclick: closeModal }, 'סגור')); }
+};
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalCard').replaceChildren(); }
+
+/* ---------------- misc ---------------- */
+function renderAll() {
+  const on = !!S.project; $('#projName').textContent = on ? S.project.name : 'אין פרויקט פתוח';
+  for (const id of ['#playBtn', '#scrub', '#exportBtn', '#prompt', '#sendBtn']) $(id).disabled = !on;
+  $('#emptyMsg').classList.toggle('hidden', on); if (!on) { renderTimeline(); ctx.clearRect(0, 0, ovl.width, ovl.height); screen.style.width = '320px'; screen.style.height = '200px'; }
+  renderLeft();
+}
+setMode(false); boot();
+})();

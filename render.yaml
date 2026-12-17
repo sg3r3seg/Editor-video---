@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: clips-studio
+    runtime: docker
+    plan: starter
+    healthCheckPath: /
+    disk:
+      name: clips-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
