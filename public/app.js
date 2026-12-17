@@ -22,6 +22,31 @@ const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); retu
 
 /* ---------------- state ---------------- */
 const S = { me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+
+const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
+const WORKSPACE_INFO = {
+ media:['מדיה','ייבוא וניהול קובצי המדיה של הפרויקט. כרגע ניתן להעלות סרטוני MP4, MOV, M4V, WebM ו-MKV דרך פרויקטים.'],
+ editing:['עריכה','סביבת העריכה כוללת כרגע תצוגה מקדימה, ניגון וציר זמן עם מסלולי וידאו, אנימציה, כתוביות ואודיו. כלים מתקדמים כמו חיתוך רב-מצלמתי ועריכת keyframes עדיין בפיתוח.'],
+ audio:['Audio Studio','ניהול האודיו המתקדם, מיקסר, אפקטים וניקוי רעשים מתוכננים לשלב הבא.'],
+ color:['Color Studio','כלי תיקון צבע, LUTs וגלגלי צבע מתוכננים לשלב הבא.'],
+ graphics:['Graphics','כותרות ואנימציות בסיסיות זמינות דרך Motion Clips. מערכת שכבות גרפיקה מלאה נמצאת בתכנון.'],
+ ai:['AI Studio','אפשר לשלוח הוראות עריכה ל-Claude בחלונית הימנית. זמינות Claude תלויה בהגדרת מפתח API בשרת.'],
+ export:['Export','ייצוא MP4 זמין מהכפתור העליון לאחר פתיחת פרויקט. אפשרויות רזולוציה וקידוד מורחבות מתוכננות להמשך.']
+};
+function setWorkspace(id){
+ document.querySelectorAll('[data-workspace]').forEach(b=>b.classList.toggle('on',b.dataset.workspace===id));
+ const target=WORKSPACE_TAB[id]||'projects';
+ if(id==='motion'&&!installed('motion-clips')){S.tab='plugins';renderLeft();return;}
+ if(id==='captions'&&!installed('subtitles-clips')){S.tab='plugins';renderLeft();return;}
+ S.tab=target;renderLeft();
+ if(WORKSPACE_INFO[id]){
+   const [title,desc]=WORKSPACE_INFO[id], body=$('#leftBody');
+   body.replaceChildren(h('div',{class:'card workspace-info'},h('h4',{},title),h('p',{},desc),
+     h('span',{class:'pill'},'סטטוס: בפיתוח הדרגתי')));
+ }
+}
+document.querySelectorAll('[data-workspace]').forEach(b=>b.addEventListener('click',()=>setWorkspace(b.dataset.workspace)));
+
 const video = $('#video'), ovl = $('#ovl'), screen = $('#screen');
 const ctx = ovl.getContext('2d');
 
