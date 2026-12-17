@@ -95,13 +95,13 @@ function relayout() {
 }
 
 /* ---------------- left panel ---------------- */
-function tabs() { const t = [['projects', 'פרויקטים'], ['plugins', 'פלאגינים']]; if (installed('motion-clips')) t.push(['motion', 'Motion Clips']); if (installed('subtitles-clips')) t.push(['subs', 'כתוביות-קליפס']); return t; }
+function tabs() { const t = [['projects', 'פרויקטים'], ['plugins', 'פלאגינים'], ['color', 'צבע'], ['audio', 'אודיו'], ['export', 'ייצוא']]; if (installed('motion-clips')) t.push(['motion', 'Motion Clips']); if (installed('subtitles-clips')) t.push(['subs', 'כתוביות-קליפס']); return t; }
 function renderLeft(soft) {
   const tb = $('#leftTabs'); if (!tabs().some((t) => t[0] === S.tab)) S.tab = 'projects';
   if (soft && (S.tab === 'projects' || S.tab === 'plugins')) return;
   if (soft && document.activeElement && $('#leftBody').contains(document.activeElement) && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
   tb.replaceChildren(...tabs().map(([id, name]) => h('button', { class: S.tab === id ? 'on' : '', onclick: () => { S.tab = id; renderLeft(); } }, name)));
-  const body = $('#leftBody'); body.replaceChildren(...({ projects: panelProjects, plugins: panelPlugins, motion: panelMotion, subs: panelSubs }[S.tab])());
+  const body = $('#leftBody'); body.replaceChildren(...({ projects: panelProjects, plugins: panelPlugins, motion: panelMotion, subs: panelSubs, color: panelColor, audio: panelAudio, export: panelExport }[S.tab])());
 }
 
 function panelProjects() {
@@ -131,6 +131,33 @@ function panelPlugins() {
     h('div', { class: 'row' }, h('h4', {}, p.name), h('span', { class: 'pill' + (p.installed ? ' ok' : '') }, p.installed ? 'מותקן' : 'v' + p.version)),
     h('p', {}, p.description), h('div', { class: 'row' }, p.features.map((f) => h('span', { class: 'pill' }, f))),
     h('button', { class: p.installed ? '' : 'primary', onclick: async () => { await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' }); await loadPlugins(); S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : 'subs'); renderLeft(); renderChips(); if (S.project) { S.project.plan = S.plan; relayout(); } } }, p.installed ? 'הסר' : 'התקן'))) ];
+}
+
+
+/* Native editing controls: color, audio and export */
+function panelColor() {
+  if (!S.project || !S.plan) return [h('p',{class:'muted'},'פתח פרויקט כדי לכוון צבע.')];
+  const range=(label,key,min,max,step,fmtv)=>h('label',{class:'field'},label+' · '+fmtv(S.plan.color[key]),
+    h('input',{type:'range',min,max,step,value:S.plan.color[key],oninput:(e)=>{const v=+e.target.value; const out=e.target.parentElement; out.firstChild.textContent=label+' · '+fmtv(v); mutate(p=>p.color[key]=v);}}));
+  return [h('div',{class:'card'},h('h4',{},'Color Studio'),h('p',{},'התאמות צבע בסיסיות לפרויקט.'),
+    range('בהירות','brightness',-0.5,0.5,0.01,v=>v.toFixed(2)),
+    range('ניגודיות','contrast',0.5,2,0.01,v=>v.toFixed(2)),
+    range('רוויה','saturation',0,3,0.05,v=>v.toFixed(2)),
+    h('button',{onclick:()=>mutate(p=>p.color={brightness:0,contrast:1,saturation:1})},'איפוס צבע'))];
+}
+function panelAudio() {
+  if (!S.project || !S.plan) return [h('p',{class:'muted'},'פתח פרויקט כדי לכוון אודיו.')];
+  return [h('div',{class:'card'},h('h4',{},'Audio Studio'),h('p',{},'שליטה בעוצמת האודיו של הסרטון.'),
+    h('label',{class:'field'},'עוצמת קול · '+Math.round(S.plan.volume*100)+'%',
+      h('input',{type:'range',min:0,max:3,step:0.05,value:S.plan.volume,oninput:(e)=>{const v=+e.target.value;e.target.parentElement.firstChild.textContent='עוצמת קול · '+Math.round(v*100)+'%';mutate(p=>p.volume=v);}})),
+    h('label',{class:'row'},h('input',{type:'checkbox',style:'width:auto;flex:0',checked:S.plan.sound,onchange:(e)=>mutate(p=>p.sound=e.target.checked)}),'השמע אודיו בייצוא'),
+    h('label',{class:'row'},h('input',{type:'checkbox',style:'width:auto;flex:0',checked:S.plan.normalizeAudio,onchange:(e)=>mutate(p=>p.normalizeAudio=e.target.checked)}),'נרמול עוצמת קול'))];
+}
+function panelExport() {
+  if (!S.project) return [h('p',{class:'muted'},'פתח פרויקט כדי לייצא.')];
+  return [h('div',{class:'card'},h('h4',{},'ייצוא וידאו'),h('p',{},'הייצוא הנוכחי מפיק MP4. הגדרות הרזולוציה והפורמט המתקדמות עדיין בפיתוח.'),
+    h('button',{class:'primary',onclick:()=>$('#exportBtn').click()},'ייצא MP4'),
+    h('div',{class:'pill ok'},'MP4 · ייצוא קיים'))];
 }
 
 /* Motion Clips panel */
