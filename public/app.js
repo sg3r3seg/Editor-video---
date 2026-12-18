@@ -128,10 +128,33 @@ async function openProject(id) {
 }
 
 function panelPlugins() {
-  return [h('p', { class: 'muted small' }, 'התקן פלאגינים כדי להוסיף יכולות לעורך ול-Claude. הם נשמרים בחשבון שלך.'), ...S.plugins.map((p) => h('div', { class: 'card' },
-    h('div', { class: 'row' }, h('h4', {}, p.name), h('span', { class: 'pill' + (p.installed ? ' ok' : '') }, p.installed ? 'מותקן' : 'v' + p.version)),
-    h('p', {}, p.description), h('div', { class: 'row' }, p.features.map((f) => h('span', { class: 'pill' }, f))),
-    h('button', { class: p.installed ? '' : 'primary', onclick: async () => { await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' }); await loadPlugins(); S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : 'subs'); renderLeft(); renderChips(); if (S.project) { S.project.plan = S.plan; relayout(); } } }, p.installed ? 'הסר' : 'התקן'))) ];
+  const icons = { 'motion-clips': '✦', 'subtitles-clips': 'CC' };
+  const tiles = S.plugins.map((p) => {
+    const icon = icons[p.id] || (p.name || 'P').slice(0, 1).toUpperCase();
+    const action = async () => {
+      try {
+        await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' });
+        await loadPlugins();
+        S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : (p.id === 'subtitles-clips' ? 'subs' : 'plugins'));
+        renderLeft(); renderChips();
+        if (S.project) { S.project.plan = S.plan; relayout(); }
+      } catch (e) { alert(e.message || 'לא ניתן לעדכן את הפלאגין כרגע'); }
+    };
+    return h('article', { class: 'plugin-tile' },
+      h('div', { class: 'plugin-tile-top' },
+        h('span', { class: 'plugin-tile-icon' }, icon),
+        h('span', { class: 'plugin-tile-status' + (p.installed ? ' installed' : '') }, p.installed ? 'מותקן' : 'זמין')),
+      h('h4', { title: p.name }, p.name),
+      h('p', { class: 'plugin-tile-description', title: p.description }, p.description),
+      h('div', { class: 'plugin-tile-tags' }, (p.features || []).slice(0, 2).map((f) => h('span', {}, f))),
+      h('button', { class: 'plugin-tile-action' + (p.installed ? '' : ' primary'), onclick: action }, p.installed ? 'הסר פלאגין' : 'התקן פלאגין'));
+  });
+  return [
+    h('div', { class: 'plugin-library-heading' },
+      h('div', {}, h('strong', {}, 'ספריית פלאגינים'), h('span', {}, S.plugins.length + ' פלאגינים')),
+      h('p', {}, 'בחר פלאגין כדי להוסיף כלים לסביבת העריכה שלך.')),
+    h('div', { class: 'plugin-tile-grid' }, tiles.length ? tiles : [h('p', { class: 'muted small' }, 'אין כרגע פלאגינים זמינים.')])
+  ];
 }
 
 
