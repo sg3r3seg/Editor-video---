@@ -9,6 +9,7 @@ const { sanitizePlan, defaultPlan } = require('./lib/plan');
 const { planWithClaude, planHeuristic } = require('./lib/planner');
 const { transcribe, configured: sttConfigured, parseSrt } = require('./lib/transcribe');
 const { render, ensureFonts } = require('./lib/render');
+const fxlib = require('./lib/fxlib');
 
 const app = express();
 app.disable('x-powered-by');
@@ -193,11 +194,16 @@ app.get('/api/projects/:id/output.mp4', auth.requireUser, ownProject, (req, res)
   res.sendFile(f, dl);
 });
 
+// ---- animation catalog (Motion Clips library + action animations)
+app.get('/api/catalog', auth.requireUser, (req, res) => res.json({ fx: fxlib.getCatalog(), actions: fxlib.actionCatalog() }));
+
 // ---- static
+app.use('/fx', express.static(path.join(__dirname, 'fx'), { index: false }));
+app.get('/vendor/gsap.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'gsap', 'dist', 'gsap.min.js')));
 app.use('/shared', express.static(path.join(__dirname, 'shared')));
 app.use('/fonts', express.static(path.join(__dirname, 'node_modules', '@expo-google-fonts', 'heebo', '900Black'), { index: false, setHeaders: (r) => r.setHeader('Cache-Control', 'public, max-age=604800') }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use((err, req, res, next) => { if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `הקובץ גדול מדי (עד ${MAX_MB}MB)` }); console.error(err.message); res.status(500).json({ error: 'שגיאה' }); });
 
 fs.rmSync(path.join(auth.DATA, 'tmp'), { recursive: true, force: true }); fs.mkdirSync(path.join(auth.DATA, 'tmp'), { recursive: true });
-app.listen(PORT, () => console.log('Clips Studio on :' + PORT));
+fxlib.init().then(() => app.listen(PORT, () => console.log('Clips Studio on :' + PORT))).catch((e) => { console.error('init failed', e); process.exit(1); });

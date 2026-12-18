@@ -21,7 +21,7 @@ async function api(url, opts = {}) {
 const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return String(m).padStart(2, '0') + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
 
 /* ---------------- state ---------------- */
-const S = { me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+const S = { catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
 
 const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', speed:'speed', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
 const WORKSPACE_INFO = {
@@ -68,7 +68,8 @@ async function boot() {
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#userName').textContent = S.me.username;
   await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
-  await Promise.all([loadPlugins(), loadProjects()]);
+  await Promise.all([loadPlugins(), loadProjects(), api('/api/catalog').then((c) => { S.catalog = c; })]);
+  await document.fonts.load('900 40px Heebo').catch(() => {});
   renderLeft(); renderChips(); renderAll();
   if (!S.chatInit) { S.chatInit = true; say('ai', 'היי ' + S.me.username + '! פתח פרויקט (או העלה סרטון חדש) וכתוב לי מה לערוך. ' + (S.me.ai ? '' : '\n(בשרת הזה עוד לא הוגדר מפתח Claude, לכן אבין רק בקשות פשוטות.)')); }
 }
@@ -233,6 +234,12 @@ function panelMotion() {
   const sel = S.plan && S.plan.overlays.find((o) => o.id === S.sel);
   const out = [h('div', { class: 'muted small' }, S.project ? 'מוסיף בנקודת ההשמעה הנוכחית:' : 'פתח פרויקט כדי להוסיף אנימציות.'),
     h('div', { class: 'presets' }, PRESETS.map(([n, pre]) => h('button', { disabled: !S.project, onclick: () => addClip(pre) }, n)))];
+  out.push(h('div', { class: 'muted small' }, 'ספריית Motion Clips (' + S.catalog.fx.length + ')'),
+    h('div', { class: 'presets' }, S.catalog.fx.map((f) => h('button', { disabled: !S.project, onclick: () => addClip({ type: 'fx', fx: f.id, duration: f.duration, params: {}, pos: 'center' }) }, f.name_he || f.name))));
+  const AC = S.catalog.actions;
+  out.push(h('div', { class: 'muted small' }, 'אנימציות פעולה (' + Object.values(AC.M).reduce((n, a) => n + a.filter((x) => x !== 'combo').length, 0) + ')'),
+    h('div', { class: 'presets' }, Object.keys(AC.P).map((k) => h('button', { class: S.actPlat === k ? 'primary' : '', onclick: () => { S.actPlat = k; renderLeft(); } }, AC.P[k].n))),
+    h('div', { class: 'presets' }, (AC.M[S.actPlat] || []).filter((a) => a !== 'combo').map((a) => h('button', { disabled: !S.project, onclick: () => addClip({ type: 'action', plat: S.actPlat, action: a, duration: 3.5, params: {}, pos: 'center' }) }, AC.A[a][0]))));
   if (sel) {
     const ch = (k, fn) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) o[k] = fn ? fn(e.target.value) : e.target.value; });
     out.push(h('div', { class: 'card' }, h('h4', {}, 'מאפייני האנימציה'),
@@ -242,9 +249,16 @@ function panelMotion() {
       h('div', { class: 'row' }, h('label', { class: 'field' }, 'משך (שניות)', h('input', { type: 'number', min: 0.8, max: 12, step: 0.1, value: sel.duration, onchange: ch('duration', Number) })),
         h('label', { class: 'field' }, 'מיקום', h('select', { onchange: ch('pos') }, [['top', 'למעלה'], ['center', 'אמצע'], ['bottom', 'למטה']].map(([v, n]) => h('option', { value: v, selected: sel.pos === v }, n))))),
       h('label', { class: 'field' }, 'צבע', h('input', { type: 'color', value: sel.color || '#7c3aed', onchange: ch('color') })),
+      ...extraFields(sel),
       h('button', { class: 'danger', onclick: delSel }, 'מחק אנימציה')));
   }
   return out;
+}
+function extraFields(sel) {
+  const setP = (k) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.params = { ...(o.params || {}), [k]: e.target.value }; } });
+  if (sel.type === 'fx') { const f = S.catalog.fx.find((x) => x.id === sel.fx); if (!f) return []; return Object.entries(f.defaults).filter(([, v]) => typeof v === 'string').map(([k, v]) => h('label', { class: 'field' }, k, h('input', { type: /^#[0-9a-f]{6}$/i.test(v) ? 'color' : 'text', value: (sel.params && sel.params[k]) || v, dir: 'auto', maxlength: 60, onchange: setP(k) }))); }
+  if (sel.type === 'action') return [['name', 'שם (ערוץ/משתמש)'], ['l1', 'כיתוב 1'], ['l2', 'כיתוב 2']].map(([k, n]) => h('label', { class: 'field' }, n, h('input', { value: (sel.params && sel.params[k]) || '', dir: 'auto', maxlength: 60, onchange: setP(k) })));
+  return [];
 }
 function delSel() { if (!S.sel) return; mutate((p) => { p.overlays = p.overlays.filter((o) => o.id !== S.sel); }); S.sel = null; renderLeft(); }
 
@@ -279,10 +293,31 @@ function sizeScreen() {
 }
 window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline(); });
 
+const painters = new Map(); let fxR = null;
+async function makeClientPainter(c) {
+  const k = ovl.width / S.layout.W;
+  if (c.type === 'fx') {
+    const w = Math.max(2, Math.round(c.box.w * k)), hh = Math.max(2, Math.round(c.box.h * k)); const off = document.createElement('canvas'); off.width = w; off.height = hh; const o = off.getContext('2d');
+    fxR = fxR || (await import('/fx/runtime.js')); const mod = (await import('/fx/templates/' + c.fx + '.js')).default;
+    const inst = await mod.create({ ctx: o, W: w, H: hh, u: Math.min(w, hh) / 1080, D: c.duration, params: { ...mod.defaults, ...(c.params || {}) }, transparent: true }, fxR);
+    return { draw(ctx, t) { o.setTransform(1, 0, 0, 1, 0, 0); o.globalAlpha = 1; o.clearRect(0, 0, w, hh); o.save(); inst.draw(t); o.restore(); ctx.drawImage(off, 0, 0, c.box.w, c.box.h); } };
+  }
+  const off = document.createElement('canvas'); off.width = off.height = 720; const o = off.getContext('2d'); const pr = c.params || {};
+  const vals = { font: 'Heebo', name: pr.name || 'BAGEL', l1: pr.l1 || '', l2: pr.l2 || '', cm: pr.cm || '' }; const Lb = window.ActionsLib(o, (id) => vals[id] || '');
+  return { draw(ctx, t) { o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, 720, 720); Lb.draw(c.plat, c.action, t, { color: c.color || '', name: vals.name }); ctx.drawImage(off, 0, 0, c.box.w, c.box.h); } };
+}
+function painterFor(c) {
+  const key = c.id + '|' + JSON.stringify([c.fx, c.plat, c.action, c.params, c.duration, c.color]) + '|' + ovl.width;
+  if (!painters.has(key)) { painters.set(key, null); makeClientPainter(c).then((p) => { painters.set(key, p); draw(); }).catch((e) => console.warn('painter', e)); }
+  return painters.get(key);
+}
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height); if (!S.layout) return;
   const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
-  for (const c of L.clips) if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); M.drawClip(ctx, c.box, c, t - c.o0); ctx.restore(); }
+  for (const c of L.clips) {
+    const lib = c.type === 'fx' || c.type === 'action'; const pb = lib ? painterFor(c) : null;
+    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); ctx.restore(); }
+  }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
 }
@@ -343,7 +378,9 @@ function renderTimeline() {
   const a1 = h('div', { class: 'track a' }); const cv = h('canvas'); cv.width = Math.min(W, 16000); cv.height = 56; a1.append(cv); drawWave(cv, pps);
   inner.replaceChildren(ruler, v3, v2, v1, a1, h('div', { class: 'playhead', id: 'playhead', style: `left:${S.outT * pps}px` }));
 }
-function labelOf(c) { const k = c.type === 'button' ? (c.text || (M.KINDS[c.kind] || {}).label || '') : c.text || ''; return ({ button: '▣ ', typed: '⌨ ', title: 'T ', boom: '✸ ', transition: '▤ ' }[c.type] || '') + k; }
+function labelOf(c) {
+  if (c.type === 'fx') { const f = S.catalog.fx.find((x) => x.id === c.fx); return '✦ ' + (f ? f.name_he || f.name : c.fx); }
+  if (c.type === 'action') { const a = S.catalog.actions.A[c.action]; return '★ ' + (a ? a[0] : c.action); } const k = c.type === 'button' ? (c.text || (M.KINDS[c.kind] || {}).label || '') : c.text || ''; return ({ button: '▣ ', typed: '⌨ ', title: 'T ', boom: '✸ ', transition: '▤ ' }[c.type] || '') + k; }
 function dragClip(el, c, pps) {
   el.onpointerdown = (e) => {
     e.preventDefault(); S.sel = c.id; $('#tlInner').querySelectorAll('.v2').forEach((x) => x.classList.toggle('sel', x === el)); if (S.tab === 'motion') renderLeft();

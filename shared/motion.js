@@ -125,7 +125,8 @@
   function clipBox(c, W, H) {
     const even = (n) => Math.round(n / 2) * 2;
     let w, h;
-    if (c.type === 'transition') return { x: 0, y: 0, w: W, h: H };
+    if (c.type === 'transition' || c.type === 'fx') return { x: 0, y: 0, w: W, h: H };
+    if (c.type === 'action') { const z = even(Math.min(W, H * 0.95)); const y = c.pos === 'top' ? H * 0.06 : c.pos === 'bottom' ? H * 0.98 - z : H / 2 - z / 2; return { x: even((W - z) / 2), y: even(y), w: z, h: z }; }
     if (c.type === 'boom') { w = h = even(Math.min(W, H) * 0.9); return { x: even((W - w) / 2), y: even(H / 2 - h / 2), w, h }; }
     if (c.type === 'typed') { w = even(W * 0.86); h = even(Math.min(W, H) * 0.3); }
     else if (c.type === 'title') { w = even(W * 0.92); h = even(Math.min(W, H) * 0.3); }
