@@ -197,6 +197,11 @@ app.get('/api/projects/:id/output.mp4', auth.requireUser, ownProject, (req, res)
 // ---- animation catalog (Motion Clips library + action animations)
 app.get('/api/catalog', auth.requireUser, (req, res) => res.json({ fx: fxlib.getCatalog(), actions: fxlib.actionCatalog() }));
 
+// ---- public homepage and editor entry points
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'home.html')));
+app.get('/editor', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/editor/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+
 // ---- static
 app.use('/fx', express.static(path.join(__dirname, 'fx'), { index: false }));
 app.get('/vendor/gsap.js', (req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'gsap', 'dist', 'gsap.min.js')));
