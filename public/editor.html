@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101013">
+<title>CLIPS STUDIO | עורך וידאו עם AI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <form id="authForm" class="auth-card" autocomplete="on">
+    <div class="logo big"><span>CLIPS</span> STUDIO</div>
+    <p class="muted">עורך וידאו עם AI. מעלים סרטון, כותבים פרומט, ו-Claude עורך.</p>
+    <div class="tabs2"><button type="button" id="tabLogin" class="on">התחברות</button><button type="button" id="tabReg">הרשמה</button></div>
+    <label>שם משתמש או אימייל<input id="authUser" name="username" autocomplete="username" required maxlength="60"></label>
+    <label>סיסמה<input id="authPass" name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+    <div id="authErr" class="err"></div>
+    <button class="primary" id="authBtn">התחבר</button>
+    <p class="muted small">לכל משתמש יש חשבון משלו. הפרויקטים והסרטונים שלך פרטיים ולא מופיעים לאף אחד אחר.</p>
+  </form>
+</div>
+
+<div id="app" class="app hidden" dir="ltr">
+  <header class="top">
+    <div class="logo"><span>CLIPS</span> STUDIO</div>
+    <div class="proj-name" id="projName" dir="auto">אין פרויקט פתוח</div>
+    <div class="grow"></div>
+    <button id="undoBtn" class="ghost" title="Ctrl+Z" disabled>↶ בטל</button>
+    <button id="exportBtn" class="primary" disabled>ייצוא MP4</button>
+    <div class="user" dir="rtl"><span id="userName"></span><button id="logoutBtn" class="ghost">התנתק</button></div>
+  </header>
+
+  <nav class="workspace-nav" aria-label="סביבת עבודה">
+    <button class="on" data-workspace="projects">פרויקטים</button>
+    <button data-workspace="media">מדיה</button>
+    <button data-workspace="editing">עריכה</button>
+    <button data-workspace="speed">מהירות</button>
+    <button data-workspace="motion">Motion</button>
+    <button data-workspace="captions">כתוביות</button>
+    <button data-workspace="audio">אודיו</button>
+    <button data-workspace="color">צבע</button>
+    <button data-workspace="graphics">גרפיקה</button>
+    <button data-workspace="ai">AI Studio</button>
+    <button data-workspace="export">ייצוא</button>
+  </nav>
+
+  <aside class="panel left" dir="rtl">
+    <div class="ptabs" id="leftTabs"></div>
+    <div class="pbody" id="leftBody"></div>
+  </aside>
+
+  <main class="monitor-wrap">
+    <div class="monitor" id="monitor"><div class="screen" id="screen"><video id="video" playsinline preload="auto"></video><canvas id="ovl"></canvas><div class="empty" id="emptyMsg" dir="rtl">פתח או צור פרויקט בלשונית "פרויקטים"</div></div></div>
+    <div class="transport">
+      <button id="playBtn" disabled title="רווח">▶</button>
+      <span class="tc" id="tc">00:00.0</span><span class="tc dim" id="tcTotal">/ 00:00.0</span>
+      <input id="scrub" type="range" min="0" max="1000" value="0" disabled>
+    </div>
+  </main>
+
+  <aside class="panel right" dir="rtl">
+    <div class="ptitle">Claude · עריכה בפרומט</div>
+    <div class="chat" id="chat"></div>
+    <div class="chips" id="chips"></div>
+    <form id="promptForm" class="prompt">
+      <textarea id="prompt" rows="3" placeholder="לדוגמה: תהפוך ל-9:16, תחתוך שקטים, תוסיף כתוביות וכפתור הירשם" disabled></textarea>
+      <button class="primary" id="sendBtn" disabled>שלח</button>
+    </form>
+  </aside>
+
+  <section class="timeline" id="timeline" dir="ltr">
+    <div class="tl-bar"><span>Timeline</span><div class="grow"></div><label class="zoom">זום<input type="range" id="zoom" min="1" max="8" step="0.1" value="1"></label></div>
+    <div class="tl-main"><div class="heads" id="tlHeads"></div><div class="tl-scroll" id="tlScroll"><div class="tl-inner" id="tlInner"></div></div></div>
+  </section>
+</div>
+
+<nav class="mnav" id="mnav" dir="rtl"><button data-m="chat" class="on">Claude</button><button data-m="tools">כלים</button><button data-m="tl">ציר זמן</button></nav>
+<div id="modal" class="modal hidden"><div class="modal-card" id="modalCard" dir="rtl"></div></div>
+<script src="/vendor/gsap.js"></script>
+<script src="/shared/motion.js"></script>
+<script src="/shared/actions.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
