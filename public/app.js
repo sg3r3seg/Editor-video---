@@ -265,6 +265,30 @@ function panelMotion() {
     h('div', { class: 'presets' }, (AC.M[S.actPlat] || []).filter((a) => a !== 'combo').map((a) => h('button', { disabled: !S.project, onclick: () => addClip({ type: 'action', plat: S.actPlat, action: a, duration: 3.5, params: {}, pos: 'center' }) }, AC.A[a][0]))));
   if (sel) {
     const ch = (k, fn) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) o[k] = fn ? fn(e.target.value) : e.target.value; });
+    const logoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', class: 'hidden', onchange: async () => {
+      const file = logoFile.files && logoFile.files[0]; if (!file) return;
+      try {
+        const fd = new FormData(); fd.append('logo', file, file.name);
+        const result = await api(`/api/projects/${S.project.id}/assets/logo`, { method: 'POST', body: fd });
+        mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoAsset = result.assetId; o.logoPosition = o.logoPosition || 'top-right'; o.logoScale = o.logoScale || 0.18; } });
+        renderLeft(); draw(); say('note', 'הלוגו נוסף לאנימציה ונשמר בפרויקט.');
+      } catch (e) { say('note', e.message || 'העלאת הלוגו נכשלה'); }
+      logoFile.value = '';
+    }});
+    out.push(h('div', { class: 'card motion-logo-card' },
+      h('h4', {}, 'לוגו אישי לאנימציה'),
+      h('p', { class: 'muted small' }, 'העלה PNG שקוף, JPG או WebP. הלוגו יופיע בתצוגה המקדימה ובייצוא.'),
+      h('button', { disabled: !S.project, class: 'primary', onclick: () => logoFile.click() }, sel.logoAsset ? 'החלף לוגו' : 'העלה לוגו'),
+      logoFile,
+      sel.logoAsset ? h('div', { class: 'motion-logo-current' }, '✓ לוגו נוסף לאנימציה') : null,
+      h('label', { class: 'field' }, 'מיקום הלוגו',
+        h('select', { value: sel.logoPosition || 'top-right', onchange: ch('logoPosition') },
+          [['top-right','ימין למעלה'],['top-left','שמאל למעלה'],['bottom-right','ימין למטה'],['bottom-left','שמאל למטה'],['center','במרכז']].map(([v,n]) => h('option', { value: v, selected: (sel.logoPosition || 'top-right') === v }, n)))),
+      h('label', { class: 'field' }, 'גודל הלוגו',
+        h('input', { type: 'range', min: 0.08, max: 0.4, step: 0.01, value: sel.logoScale || 0.18, oninput: (e) => { const label = $('#motionLogoSize'); if (label) label.textContent = Math.round(Number(e.target.value) * 100) + '%'; }, onchange: ch('logoScale', Number) })),
+      h('span', { id: 'motionLogoSize', class: 'muted small' }, Math.round((sel.logoScale || 0.18) * 100) + '% מגודל אזור האנימציה'),
+      sel.logoAsset ? h('button', { class: 'ghost danger', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { delete o.logoAsset; } }); renderLeft(); draw(); } }, 'הסר לוגו מהאנימציה') : null,
+      h('button', { disabled: !S.project, onclick: () => downloadGreenScreen(sel.id) }, 'הורדת האנימציה על מסך ירוק')));
     out.push(h('div', { class: 'card' }, h('h4', {}, 'מאפייני האנימציה'),
       sel.type === 'button' ? h('label', { class: 'field' }, 'סוג', h('select', { onchange: ch('kind') }, Object.entries(M.KINDS).map(([k, v]) => h('option', { value: k, selected: sel.kind === k }, v.label)))) : null,
       sel.type === 'button' ? h('label', { class: 'field' }, 'פלטפורמה', h('select', { onchange: ch('platform') }, Object.keys(M.PLATFORM_COLORS).map((k) => h('option', { value: k, selected: sel.platform === k }, k)))) : null,
@@ -274,8 +298,28 @@ function panelMotion() {
       h('label', { class: 'field' }, 'צבע', h('input', { type: 'color', value: sel.color || '#7c3aed', onchange: ch('color') })),
       ...extraFields(sel),
       h('button', { class: 'danger', onclick: delSel }, 'מחק אנימציה')));
+  } else {
+    out.push(h('div', { class: 'card' }, h('p', { class: 'muted small' }, S.project ? 'בחר אנימציה בציר הזמן כדי להוסיף לה לוגו או להוריד אותה על רקע ירוק.' : 'פתח פרויקט כדי לערוך אנימציות.')));
   }
   return out;
+}
+async function downloadGreenScreen(overlayId) {
+  if (!S.project) return;
+  try {
+    say('note', 'מכין קובץ אנימציה על מסך ירוק…');
+    const url = `/api/projects/${S.project.id}/overlays/${overlayId}/greenscreen.mp4`;
+    const response = await fetch(url, { credentials: 'same-origin' });
+    if (!response.ok) {
+      let message = 'יצירת קובץ המסך הירוק נכשלה';
+      try { const data = await response.json(); message = data.error || message; } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = objectUrl; a.download = 'motion-clips-green-screen.mp4';
+    document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
+    say('note', 'הקובץ מוכן להורדה.');
+  } catch (e) { say('note', e.message || 'ההורדה נכשלה'); }
 }
 function extraFields(sel) {
   const setP = (k) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.params = { ...(o.params || {}), [k]: e.target.value }; } });
@@ -316,7 +360,20 @@ function sizeScreen() {
 }
 window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline(); });
 
-const painters = new Map(); let fxR = null;
+const painters = new Map(); const logoImages = new Map(); let fxR = null;
+function logoForClip(c) {
+  if (!c.logoAsset || !S.project) return null;
+  const key = S.project.id + ':' + c.logoAsset;
+  if (!logoImages.has(key)) {
+    const img = new Image();
+    logoImages.set(key, img);
+    img.onload = () => draw();
+    img.onerror = () => { logoImages.delete(key); console.warn('Motion logo could not be loaded'); };
+    img.src = `/api/projects/${S.project.id}/assets/${c.logoAsset}`;
+  }
+  const image = logoImages.get(key);
+  return image && image.complete && image.naturalWidth ? image : null;
+}
 async function makeClientPainter(c) {
   const k = ovl.width / S.layout.W;
   if (c.type === 'fx') {
@@ -339,7 +396,7 @@ function draw() {
   const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const c of L.clips) {
     const lib = c.type === 'fx' || c.type === 'action'; const pb = lib ? painterFor(c) : null;
-    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); ctx.restore(); }
+    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); const logo = logoForClip(c); if (logo) M.drawLogo(ctx, { x: 0, y: 0, w: c.box.w, h: c.box.h }, c, logo); ctx.restore(); }
   }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
