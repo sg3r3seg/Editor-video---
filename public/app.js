@@ -392,9 +392,9 @@ ovl.addEventListener('pointerdown', (e) => {
     if (!clip.logoAsset || S.outT < clip.o0 || S.outT > clip.o1) continue;
     const image = logoForClip(clip);
     if (!image) continue;
-    const rect = M.logoRect({ w: clip.box.w, h: clip.box.h }, clip, image);
+    const rect = M.logoRect({ w: S.layout.W, h: S.layout.H }, clip, image);
     if (!rect) continue;
-    const x = point.x - clip.box.x, y = point.y - clip.box.y;
+    const x = point.x, y = point.y;
     const corners = [
       ['nw', rect.x, rect.y], ['ne', rect.x + rect.w, rect.y],
       ['sw', rect.x, rect.y + rect.h], ['se', rect.x + rect.w, rect.y + rect.h]
@@ -432,12 +432,12 @@ ovl.addEventListener('pointermove', (e) => {
   if (!layoutClip || !planClip) return;
   const image = logoForClip(layoutClip);
   if (!image) return;
-  const localX = point.x - layoutClip.box.x, localY = point.y - layoutClip.box.y;
+  const localX = point.x, localY = point.y;
   if (activeLogoDrag.mode === 'resize') {
     const distance = Math.max(1, Math.hypot(localX - activeLogoDrag.centerX, localY - activeLogoDrag.centerY));
     const scale = M.clamp(activeLogoDrag.initialScale * distance / activeLogoDrag.startDistance, 0.08, 0.4);
     planClip.logoScale = layoutClip.logoScale = scale;
-    const resized = M.logoRect({ w: layoutClip.box.w, h: layoutClip.box.h }, layoutClip, image);
+    const resized = M.logoRect({ w: S.layout.W, h: S.layout.H }, layoutClip, image);
     if (resized) {
       const nx = resized.travelX > 0 ? M.clamp((activeLogoDrag.centerX - resized.w / 2 - resized.pad) / resized.travelX, 0, 1) : 0;
       const ny = resized.travelY > 0 ? M.clamp((activeLogoDrag.centerY - resized.h / 2 - resized.pad) / resized.travelY, 0, 1) : 0;
@@ -493,25 +493,34 @@ function draw() {
   const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const c of L.clips) {
     const lib = c.type === 'fx' || c.type === 'action'; const pb = lib ? painterFor(c) : null;
-    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); const logo = logoForClip(c); if (logo) {
-      M.drawLogo(ctx, { x: 0, y: 0, w: c.box.w, h: c.box.h }, c, logo);
-      if (c.id === S.sel) {
-        const r = M.logoRect({ w: c.box.w, h: c.box.h }, c, logo);
-        if (r) {
-          const cssScale = L.W / Math.max(1, ovl.getBoundingClientRect().width);
-          const handle = 12 * cssScale, half = handle / 2;
-          ctx.save();
-          ctx.strokeStyle = '#70d7ff'; ctx.lineWidth = 1.5 / cssScale; ctx.setLineDash([6 / cssScale, 4 / cssScale]);
-          ctx.strokeRect(r.x - 3 / cssScale, r.y - 3 / cssScale, r.w + 6 / cssScale, r.h + 6 / cssScale);
-          ctx.setLineDash([]);
-          [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([hx,hy]) => {
-            ctx.fillStyle = '#f4fbff'; ctx.strokeStyle = '#1889c9'; ctx.lineWidth = 1 / cssScale;
-            ctx.fillRect(hx-half,hy-half,handle,handle); ctx.strokeRect(hx-half,hy-half,handle,handle);
-          });
-          ctx.restore();
-        }
+    if (t >= c.o0 && t <= c.o1) {
+      ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip();
+      if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0);
+      ctx.restore();
+    }
+  }
+  // Brand logos live on the full video canvas, so they can be placed anywhere in the frame.
+  for (const c of L.clips) {
+    if (!c.logoAsset || t < c.o0 || t > c.o1) continue;
+    const logo = logoForClip(c);
+    if (!logo) continue;
+    M.drawLogo(ctx, { x: 0, y: 0, w: L.W, h: L.H }, c, logo);
+    if (c.id === S.sel) {
+      const r = M.logoRect({ w: L.W, h: L.H }, c, logo);
+      if (r) {
+        const cssScale = L.W / Math.max(1, ovl.getBoundingClientRect().width);
+        const handle = 12 * cssScale, half = handle / 2;
+        ctx.save();
+        ctx.strokeStyle = '#70d7ff'; ctx.lineWidth = 1.5 / cssScale; ctx.setLineDash([6 / cssScale, 4 / cssScale]);
+        ctx.strokeRect(r.x - 3 / cssScale, r.y - 3 / cssScale, r.w + 6 / cssScale, r.h + 6 / cssScale);
+        ctx.setLineDash([]);
+        [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([hx,hy]) => {
+          ctx.fillStyle = '#f4fbff'; ctx.strokeStyle = '#1889c9'; ctx.lineWidth = 1 / cssScale;
+          ctx.fillRect(hx-half,hy-half,handle,handle); ctx.strokeRect(hx-half,hy-half,handle,handle);
+        });
+        ctx.restore();
       }
-    } ctx.restore(); }
+    }
   }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
