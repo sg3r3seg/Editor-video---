@@ -306,5 +306,28 @@
     ctx.restore();
   }
 
-  return { KINDS, PLATFORM_COLORS, FONT, buildTimeline, outputSize, normalizeCaptions, computeLayout, clipBox, captionBox, drawClip, drawCaption, clamp, isHeb };
+  function drawLogo(ctx, box, clip, image) {
+    if (!image || !image.width || !image.height) return;
+    const scale = clamp(Number(clip.logoScale) || 0.18, 0.08, 0.4);
+    const maxSide = Math.min(box.w, box.h) * scale;
+    const ratio = Math.min(maxSide / image.width, maxSide / image.height);
+    const w = Math.max(1, image.width * ratio), h = Math.max(1, image.height * ratio);
+    const pad = Math.max(6, Math.min(box.w, box.h) * 0.035);
+    const positions = {
+      'top-left': [pad, pad],
+      'top-right': [box.w - w - pad, pad],
+      'bottom-left': [pad, box.h - h - pad],
+      'bottom-right': [box.w - w - pad, box.h - h - pad],
+      center: [(box.w - w) / 2, (box.h - h) / 2]
+    };
+    const [x, y] = positions[clip.logoPosition] || positions['top-right'];
+    ctx.save();
+    ctx.globalAlpha = 0.98;
+    ctx.shadowColor = 'rgba(0,0,0,0.42)';
+    ctx.shadowBlur = Math.max(2, maxSide * 0.06);
+    ctx.drawImage(image, x, y, w, h);
+    ctx.restore();
+  }
+
+  return { KINDS, PLATFORM_COLORS, FONT, buildTimeline, outputSize, normalizeCaptions, computeLayout, clipBox, captionBox, drawClip, drawCaption, drawLogo, clamp, isHeb };
 });
