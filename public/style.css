@@ -233,3 +233,12 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .plugin-tile-action.primary{background:#167fc1;border-color:#258fcf}
 @media(max-width:900px){.plugin-tile{min-height:142px;padding:9px}.plugin-tile-grid{gap:8px}}
 @media(max-width:360px){.plugin-tile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plugin-tile{padding:7px}.plugin-tile h4{font-size:11px}.plugin-tile-action{font-size:9px}}
+
+
+/* Motion Clips logo and chroma-key export controls */
+.motion-logo-card{border-color:#3e5870;background:linear-gradient(145deg,#26313a,#20262c)}
+.motion-logo-card h4{color:#eaf5ff}
+.motion-logo-current{font-size:11px;color:#73dfb2;background:#173d32;border:1px solid #27634f;border-radius:5px;padding:6px 8px}
+.motion-logo-card .field{margin-top:2px}
+.motion-logo-card input[type=range]{accent-color:#45a6e8}
+.motion-logo-card button{font-size:12px}
