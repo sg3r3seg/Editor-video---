@@ -53,7 +53,7 @@ const ctx = ovl.getContext('2d');
 /* ---------------- auth ---------------- */
 let regMode = false;
 function showAuth() { $('#app').classList.add('hidden'); $('#auth').classList.remove('hidden'); }
-function setMode(reg) { regMode = reg; $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authBtn').textContent = reg ? 'צור חשבון' : 'התחבר'; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password'; $('#authErr').textContent = ''; }
+function setMode(reg) { regMode = reg; $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authBtn').innerHTML = reg ? 'יצירת חשבון <span>←</span>' : 'התחבר לחשבון <span>←</span>'; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password'; $('#authTitle').textContent = reg ? 'מצטרפים ויוצרים' : 'טוב שחזרת!'; $('#authSubtitle').textContent = reg ? 'פתח חשבון אישי ושמור את כל הפרויקטים שלך במקום אחד.' : 'התחבר לחשבון שלך והמשך ליצור.'; $('#authPass').placeholder = reg ? 'בחר סיסמה (לפחות 8 תווים)' : 'הסיסמה שלך'; $('#authErr').textContent = ''; }
 $('#tabLogin').onclick = () => setMode(false); $('#tabReg').onclick = () => setMode(true);
 $('#authForm').onsubmit = async (e) => {
   e.preventDefault(); $('#authErr').textContent = '';
@@ -66,7 +66,7 @@ $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST
 async function boot() {
   try { S.me = await api('/api/me'); } catch { return showAuth(); }
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
-  $('#userName').textContent = S.me.username;
+  $('#userName').textContent = S.me.username; $('#userAvatar').textContent = (S.me.username || 'U').trim().slice(0,1).toUpperCase();
   await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
   await Promise.all([loadPlugins(), loadProjects(), api('/api/catalog').then((c) => { S.catalog = c; })]);
   await document.fonts.load('900 40px Heebo').catch(() => {});
@@ -107,10 +107,16 @@ function renderLeft(soft) {
 
 function panelProjects() {
   const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
-  return [file, h('button', { class: 'primary', onclick: () => file.click() }, '+ פרויקט חדש (העלאת סרטון)'), h('div', { id: 'upStatus', class: 'muted small' }),
-    h('div', { class: 'plist' }, S.projects.length ? S.projects.map((p) => h('div', { class: 'item' + (S.project && S.project.id === p.id ? ' on' : ''), onclick: () => openProject(p.id) },
-      h('b', { dir: 'auto' }, p.name), h('small', {}, fmt(p.meta.duration)), h('button', { class: 'ghost danger', title: 'מחק', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('p', { class: 'muted' }, 'אין לך פרויקטים עדיין. העלה סרטון כדי להתחיל.')]),
-    h('p', { class: 'muted small' }, 'הפרויקטים האלה פרטיים: רק אתה רואה אותם.')];
+  const sorted = [...S.projects].sort((a,b) => (b.updated || 0) - (a.updated || 0));
+  const cards = sorted.length ? sorted.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
+    h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
+    h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
+    h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
+    h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('div', { class: 'project-empty' }, h('span', {}, '▧'), h('b', {}, 'עדיין אין כאן פרויקטים'), h('p', {}, 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))];
+  return [h('div', { class: 'projects-heading' }, h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')), h('span', { class: 'project-count' }, sorted.length + ' פרויקטים')),
+    file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'), h('div', { id: 'upStatus', class: 'muted small' }),
+    h('div', { class: 'project-grid' }, cards),
+    h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
 }
 function newProject(f) {
   const st = $('#upStatus'); const fd = new FormData(); fd.append('video', f); fd.append('name', f.name);
@@ -128,10 +134,33 @@ async function openProject(id) {
 }
 
 function panelPlugins() {
-  return [h('p', { class: 'muted small' }, 'התקן פלאגינים כדי להוסיף יכולות לעורך ול-Claude. הם נשמרים בחשבון שלך.'), ...S.plugins.map((p) => h('div', { class: 'card' },
-    h('div', { class: 'row' }, h('h4', {}, p.name), h('span', { class: 'pill' + (p.installed ? ' ok' : '') }, p.installed ? 'מותקן' : 'v' + p.version)),
-    h('p', {}, p.description), h('div', { class: 'row' }, p.features.map((f) => h('span', { class: 'pill' }, f))),
-    h('button', { class: p.installed ? '' : 'primary', onclick: async () => { await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' }); await loadPlugins(); S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : 'subs'); renderLeft(); renderChips(); if (S.project) { S.project.plan = S.plan; relayout(); } } }, p.installed ? 'הסר' : 'התקן'))) ];
+  const icons = { 'motion-clips': '✦', 'subtitles-clips': 'CC' };
+  const tiles = S.plugins.map((p) => {
+    const icon = icons[p.id] || (p.name || 'P').slice(0, 1).toUpperCase();
+    const action = async () => {
+      try {
+        await api(`/api/plugins/${p.id}/${p.installed ? 'uninstall' : 'install'}`, { method: 'POST' });
+        await loadPlugins();
+        S.tab = p.installed ? 'plugins' : (p.id === 'motion-clips' ? 'motion' : (p.id === 'subtitles-clips' ? 'subs' : 'plugins'));
+        renderLeft(); renderChips();
+        if (S.project) { S.project.plan = S.plan; relayout(); }
+      } catch (e) { alert(e.message || 'לא ניתן לעדכן את הפלאגין כרגע'); }
+    };
+    return h('article', { class: 'plugin-tile' },
+      h('div', { class: 'plugin-tile-top' },
+        h('span', { class: 'plugin-tile-icon' }, icon),
+        h('span', { class: 'plugin-tile-status' + (p.installed ? ' installed' : '') }, p.installed ? 'מותקן' : 'זמין')),
+      h('h4', { title: p.name }, p.name),
+      h('p', { class: 'plugin-tile-description', title: p.description }, p.description),
+      h('div', { class: 'plugin-tile-tags' }, (p.features || []).slice(0, 2).map((f) => h('span', {}, f))),
+      h('button', { class: 'plugin-tile-action' + (p.installed ? '' : ' primary'), onclick: action }, p.installed ? 'הסר פלאגין' : 'התקן פלאגין'));
+  });
+  return [
+    h('div', { class: 'plugin-library-heading' },
+      h('div', {}, h('strong', {}, 'ספריית פלאגינים'), h('span', {}, S.plugins.length + ' פלאגינים')),
+      h('p', {}, 'בחר פלאגין כדי להוסיף כלים לסביבת העריכה שלך.')),
+    h('div', { class: 'plugin-tile-grid' }, tiles.length ? tiles : [h('p', { class: 'muted small' }, 'אין כרגע פלאגינים זמינים.')])
+  ];
 }
 
 
@@ -242,6 +271,33 @@ function panelMotion() {
     h('div', { class: 'presets' }, (AC.M[S.actPlat] || []).filter((a) => a !== 'combo').map((a) => h('button', { disabled: !S.project, onclick: () => addClip({ type: 'action', plat: S.actPlat, action: a, duration: 3.5, params: {}, pos: 'center' }) }, AC.A[a][0]))));
   if (sel) {
     const ch = (k, fn) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) o[k] = fn ? fn(e.target.value) : e.target.value; });
+    const logoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', class: 'hidden', onchange: async () => {
+      const file = logoFile.files && logoFile.files[0]; if (!file) return;
+      try {
+        const fd = new FormData(); fd.append('logo', file, file.name);
+        const result = await api(`/api/projects/${S.project.id}/assets/logo`, { method: 'POST', body: fd });
+        mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoAsset = result.assetId; o.logoPosition = o.logoPosition || 'top-right'; o.logoScale = o.logoScale || 0.18; } });
+        renderLeft(); draw(); say('note', 'הלוגו נוסף לאנימציה ונשמר בפרויקט.');
+      } catch (e) { say('note', e.message || 'העלאת הלוגו נכשלה'); }
+      logoFile.value = '';
+    }});
+    out.push(h('div', { class: 'card motion-logo-card' },
+      h('h4', {}, 'לוגו אישי לאנימציה'),
+      h('p', { class: 'muted small' }, 'העלה PNG שקוף, JPG או WebP. הלוגו יופיע בתצוגה המקדימה ובייצוא.'),
+      h('button', { disabled: !S.project, class: 'primary', onclick: () => logoFile.click() }, sel.logoAsset ? 'החלף לוגו' : 'העלה לוגו'),
+      logoFile,
+      sel.logoAsset ? h('div', { class: 'motion-logo-current' }, '✓ לוגו נוסף לאנימציה') : null,
+      h('p', { class: 'muted small motion-logo-hint' }, 'לחץ על הלוגו בחלון התצוגה וגרור אותו לכל מקום. גרור אחת מארבע הפינות כדי לשנות את גודלו.'),
+      h('label', { class: 'field' }, 'מיקום התחלתי',
+        h('select', { value: sel.logoPosition || 'top-right', onchange: (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoPosition = e.target.value; o.logoX = null; o.logoY = null; } }) },
+          [['top-right','ימין למעלה'],['top-left','שמאל למעלה'],['bottom-right','ימין למטה'],['bottom-left','שמאל למטה'],['center','במרכז']].map(([v,n]) => h('option', { value: v, selected: (sel.logoPosition || 'top-right') === v }, n)))),
+      h('label', { class: 'field' }, 'גודל הלוגו',
+        h('input', { type: 'range', min: 0.08, max: 0.4, step: 0.01, value: sel.logoScale || 0.18, oninput: (e) => { const label = $('#motionLogoSize'); if (label) label.textContent = Math.round(Number(e.target.value) * 100) + '%'; }, onchange: ch('logoScale', Number) })),
+      h('span', { id: 'motionLogoSize', class: 'muted small' }, Math.round((sel.logoScale || 0.18) * 100) + '% מגודל אזור האנימציה'),
+      sel.logoAsset ? h('div', { class: 'row' },
+        h('button', { class: 'ghost', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoX = null; o.logoY = null; o.logoPosition = 'top-right'; } }); draw(); }, 'איפוס מיקום'),
+        h('button', { class: 'ghost danger', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { delete o.logoAsset; o.logoX = null; o.logoY = null; } }); renderLeft(); draw(); } }, 'הסר לוגו')) : null,
+      h('button', { disabled: !S.project, onclick: () => downloadGreenScreen(sel.id) }, 'הורדת האנימציה על מסך ירוק')));
     out.push(h('div', { class: 'card' }, h('h4', {}, 'מאפייני האנימציה'),
       sel.type === 'button' ? h('label', { class: 'field' }, 'סוג', h('select', { onchange: ch('kind') }, Object.entries(M.KINDS).map(([k, v]) => h('option', { value: k, selected: sel.kind === k }, v.label)))) : null,
       sel.type === 'button' ? h('label', { class: 'field' }, 'פלטפורמה', h('select', { onchange: ch('platform') }, Object.keys(M.PLATFORM_COLORS).map((k) => h('option', { value: k, selected: sel.platform === k }, k)))) : null,
@@ -251,8 +307,28 @@ function panelMotion() {
       h('label', { class: 'field' }, 'צבע', h('input', { type: 'color', value: sel.color || '#7c3aed', onchange: ch('color') })),
       ...extraFields(sel),
       h('button', { class: 'danger', onclick: delSel }, 'מחק אנימציה')));
+  } else {
+    out.push(h('div', { class: 'card' }, h('p', { class: 'muted small' }, S.project ? 'בחר אנימציה בציר הזמן כדי להוסיף לה לוגו או להוריד אותה על רקע ירוק.' : 'פתח פרויקט כדי לערוך אנימציות.')));
   }
   return out;
+}
+async function downloadGreenScreen(overlayId) {
+  if (!S.project) return;
+  try {
+    say('note', 'מכין קובץ אנימציה על מסך ירוק…');
+    const url = `/api/projects/${S.project.id}/overlays/${overlayId}/greenscreen.mp4`;
+    const response = await fetch(url, { credentials: 'same-origin' });
+    if (!response.ok) {
+      let message = 'יצירת קובץ המסך הירוק נכשלה';
+      try { const data = await response.json(); message = data.error || message; } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = objectUrl; a.download = 'motion-clips-green-screen.mp4';
+    document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(objectUrl);
+    say('note', 'הקובץ מוכן להורדה.');
+  } catch (e) { say('note', e.message || 'ההורדה נכשלה'); }
 }
 function extraFields(sel) {
   const setP = (k) => (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.params = { ...(o.params || {}), [k]: e.target.value }; } });
@@ -293,7 +369,113 @@ function sizeScreen() {
 }
 window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline(); });
 
-const painters = new Map(); let fxR = null;
+const painters = new Map(); const logoImages = new Map(); let fxR = null;
+let activeLogoDrag = null;
+function logoCanvasPoint(e) {
+  const r = ovl.getBoundingClientRect();
+  if (!r.width || !r.height || !S.layout) return null;
+  return { x: (e.clientX - r.left) * S.layout.W / r.width, y: (e.clientY - r.top) * S.layout.H / r.height };
+}
+function finishLogoDrag(e) {
+  if (!activeLogoDrag) return;
+  activeLogoDrag = null;
+  try { if (e && ovl.hasPointerCapture(e.pointerId)) ovl.releasePointerCapture(e.pointerId); } catch {}
+  ovl.style.cursor = 'grab';
+  persistNow();
+  if (S.tab === 'motion') renderLeft();
+  say('note', 'מיקום וגודל הלוגו נשמרו בפרויקט.');
+  draw();
+}
+ovl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !S.plan || !S.layout || S.playing) return;
+  const point = logoCanvasPoint(e);
+  if (!point) return;
+  const cssScale = S.layout.W / Math.max(1, ovl.getBoundingClientRect().width);
+  const handleRadius = 12 * cssScale;
+  let hit = null;
+  // Search from the topmost visible Motion layer so a click can select its logo directly.
+  for (const clip of [...S.layout.clips].reverse()) {
+    if (!clip.logoAsset || S.outT < clip.o0 || S.outT > clip.o1) continue;
+    const image = logoForClip(clip);
+    if (!image) continue;
+    const rect = M.logoRect({ w: S.layout.W, h: S.layout.H }, clip, image);
+    if (!rect) continue;
+    const x = point.x, y = point.y;
+    const corners = [
+      ['nw', rect.x, rect.y], ['ne', rect.x + rect.w, rect.y],
+      ['sw', rect.x, rect.y + rect.h], ['se', rect.x + rect.w, rect.y + rect.h]
+    ];
+    const handle = corners.find(([, hx, hy]) => Math.hypot(x - hx, y - hy) <= handleRadius);
+    const inside = x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+    if (handle || inside) { hit = { clip, rect, x, y, handle: handle && handle[0] }; break; }
+  }
+  if (!hit) return;
+  e.preventDefault();
+  pause();
+  S.sel = hit.clip.id;
+  if (S.tab === 'motion') renderLeft();
+  renderTimeline();
+  snapshot();
+  const centerX = hit.rect.x + hit.rect.w / 2, centerY = hit.rect.y + hit.rect.h / 2;
+  const startDistance = Math.max(1, Math.hypot(hit.x - centerX, hit.y - centerY));
+  activeLogoDrag = {
+    id: hit.clip.id, pointerId: e.pointerId,
+    mode: hit.handle ? 'resize' : 'move',
+    offsetX: hit.x - hit.rect.x, offsetY: hit.y - hit.rect.y,
+    centerX, centerY, startDistance,
+    initialScale: Number(hit.clip.logoScale) || 0.18
+  };
+  try { ovl.setPointerCapture(e.pointerId); } catch {}
+  ovl.style.cursor = hit.handle ? 'nwse-resize' : 'grabbing';
+  draw();
+});
+ovl.addEventListener('pointermove', (e) => {
+  if (!activeLogoDrag || !S.layout || !S.plan) return;
+  const point = logoCanvasPoint(e);
+  if (!point) return;
+  const layoutClip = S.layout.clips.find((x) => x.id === activeLogoDrag.id);
+  const planClip = S.plan.overlays.find((x) => x.id === activeLogoDrag.id);
+  if (!layoutClip || !planClip) return;
+  const image = logoForClip(layoutClip);
+  if (!image) return;
+  const localX = point.x, localY = point.y;
+  if (activeLogoDrag.mode === 'resize') {
+    const distance = Math.max(1, Math.hypot(localX - activeLogoDrag.centerX, localY - activeLogoDrag.centerY));
+    const scale = M.clamp(activeLogoDrag.initialScale * distance / activeLogoDrag.startDistance, 0.08, 0.4);
+    planClip.logoScale = layoutClip.logoScale = scale;
+    const resized = M.logoRect({ w: S.layout.W, h: S.layout.H }, layoutClip, image);
+    if (resized) {
+      const nx = resized.travelX > 0 ? M.clamp((activeLogoDrag.centerX - resized.w / 2 - resized.pad) / resized.travelX, 0, 1) : 0;
+      const ny = resized.travelY > 0 ? M.clamp((activeLogoDrag.centerY - resized.h / 2 - resized.pad) / resized.travelY, 0, 1) : 0;
+      planClip.logoX = layoutClip.logoX = nx;
+      planClip.logoY = layoutClip.logoY = ny;
+    }
+  } else {
+    const rect = M.logoRect({ w: layoutClip.box.w, h: layoutClip.box.h }, layoutClip, image);
+    if (!rect) return;
+    const topX = localX - activeLogoDrag.offsetX, topY = localY - activeLogoDrag.offsetY;
+    const nx = rect.travelX > 0 ? M.clamp((topX - rect.pad) / rect.travelX, 0, 1) : 0;
+    const ny = rect.travelY > 0 ? M.clamp((topY - rect.pad) / rect.travelY, 0, 1) : 0;
+    planClip.logoX = layoutClip.logoX = nx;
+    planClip.logoY = layoutClip.logoY = ny;
+  }
+  draw();
+});
+ovl.addEventListener('pointerup', finishLogoDrag);
+ovl.addEventListener('pointercancel', finishLogoDrag);
+function logoForClip(c) {
+  if (!c.logoAsset || !S.project) return null;
+  const key = S.project.id + ':' + c.logoAsset;
+  if (!logoImages.has(key)) {
+    const img = new Image();
+    logoImages.set(key, img);
+    img.onload = () => draw();
+    img.onerror = () => { logoImages.delete(key); console.warn('Motion logo could not be loaded'); };
+    img.src = `/api/projects/${S.project.id}/assets/${c.logoAsset}`;
+  }
+  const image = logoImages.get(key);
+  return image && image.complete && image.naturalWidth ? image : null;
+}
 async function makeClientPainter(c) {
   const k = ovl.width / S.layout.W;
   if (c.type === 'fx') {
@@ -312,14 +494,45 @@ function painterFor(c) {
   return painters.get(key);
 }
 function draw() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height); if (!S.layout) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height);
+  if (!S.layout) { ovl.classList.remove('logo-drag-enabled'); return; }
   const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const c of L.clips) {
     const lib = c.type === 'fx' || c.type === 'action'; const pb = lib ? painterFor(c) : null;
-    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); ctx.restore(); }
+    if (t >= c.o0 && t <= c.o1) {
+      ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip();
+      if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0);
+      ctx.restore();
+    }
+  }
+  // Brand logos live on the full video canvas, so they can be placed anywhere in the frame.
+  for (const c of L.clips) {
+    if (!c.logoAsset || t < c.o0 || t > c.o1) continue;
+    const logo = logoForClip(c);
+    if (!logo) continue;
+    M.drawLogo(ctx, { x: 0, y: 0, w: L.W, h: L.H }, c, logo);
+    if (c.id === S.sel) {
+      const r = M.logoRect({ w: L.W, h: L.H }, c, logo);
+      if (r) {
+        const cssScale = L.W / Math.max(1, ovl.getBoundingClientRect().width);
+        const handle = 12 * cssScale, half = handle / 2;
+        ctx.save();
+        ctx.strokeStyle = '#70d7ff'; ctx.lineWidth = 1.5 / cssScale; ctx.setLineDash([6 / cssScale, 4 / cssScale]);
+        ctx.strokeRect(r.x - 3 / cssScale, r.y - 3 / cssScale, r.w + 6 / cssScale, r.h + 6 / cssScale);
+        ctx.setLineDash([]);
+        [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([hx,hy]) => {
+          ctx.fillStyle = '#f4fbff'; ctx.strokeStyle = '#1889c9'; ctx.lineWidth = 1 / cssScale;
+          ctx.fillRect(hx-half,hy-half,handle,handle); ctx.strokeRect(hx-half,hy-half,handle,handle);
+        });
+        ctx.restore();
+      }
+    }
   }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
+  const hasVisibleLogo = L.clips.some((c) => c.logoAsset && S.outT >= c.o0 && S.outT <= c.o1 && !!logoForClip(c));
+  ovl.classList.toggle('logo-drag-enabled', hasVisibleLogo);
+  if (!activeLogoDrag) ovl.style.cursor = hasVisibleLogo ? 'grab' : 'default';
 }
 function updateClock() {
   const L = S.layout; if (!L) return; S.outT = Math.min(L.tl.outDuration, L.tl.srcToOut(video.currentTime));

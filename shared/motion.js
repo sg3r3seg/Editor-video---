@@ -306,5 +306,42 @@
     ctx.restore();
   }
 
-  return { KINDS, PLATFORM_COLORS, FONT, buildTimeline, outputSize, normalizeCaptions, computeLayout, clipBox, captionBox, drawClip, drawCaption, clamp, isHeb };
+  function logoRect(box, clip, image) {
+    if (!image || !image.width || !image.height) return null;
+    const scale = clamp(Number(clip.logoScale) || 0.18, 0.08, 0.4);
+    const maxSide = Math.min(box.w, box.h) * scale;
+    const ratio = Math.min(maxSide / image.width, maxSide / image.height);
+    const w = Math.max(1, image.width * ratio), h = Math.max(1, image.height * ratio);
+    const pad = Math.max(6, Math.min(box.w, box.h) * 0.035);
+    const travelX = Math.max(0, box.w - w - pad * 2);
+    const travelY = Math.max(0, box.h - h - pad * 2);
+    const positions = {
+      'top-left': [pad, pad],
+      'top-right': [box.w - w - pad, pad],
+      'bottom-left': [pad, box.h - h - pad],
+      'bottom-right': [box.w - w - pad, box.h - h - pad],
+      center: [(box.w - w) / 2, (box.h - h) / 2]
+    };
+    let x, y;
+    if (clip.logoX != null && clip.logoY != null && Number.isFinite(Number(clip.logoX)) && Number.isFinite(Number(clip.logoY))) {
+      x = pad + travelX * clamp(clip.logoX, 0, 1);
+      y = pad + travelY * clamp(clip.logoY, 0, 1);
+    } else {
+      [x, y] = positions[clip.logoPosition] || positions['top-right'];
+    }
+    return { x, y, w, h, pad, travelX, travelY };
+  }
+
+  function drawLogo(ctx, box, clip, image) {
+    const r = logoRect(box, clip, image);
+    if (!r) return;
+    ctx.save();
+    ctx.globalAlpha = 0.98;
+    ctx.shadowColor = 'rgba(0,0,0,0.42)';
+    ctx.shadowBlur = Math.max(2, Math.min(box.w, box.h) * clamp(Number(clip.logoScale) || 0.18, 0.08, 0.4) * 0.06);
+    ctx.drawImage(image, r.x, r.y, r.w, r.h);
+    ctx.restore();
+  }
+
+  return { KINDS, PLATFORM_COLORS, FONT, buildTimeline, outputSize, normalizeCaptions, computeLayout, clipBox, captionBox, drawClip, drawCaption, logoRect, drawLogo, clamp, isHeb };
 });

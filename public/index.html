@@ -9,16 +9,27 @@
 </head>
 <body>
 <div id="auth" class="auth hidden">
-  <form id="authForm" class="auth-card" autocomplete="on">
-    <div class="logo big"><span>CLIPS</span> STUDIO</div>
-    <p class="muted">עורך וידאו עם AI. מעלים סרטון, כותבים פרומט, ו-Claude עורך.</p>
-    <div class="tabs2"><button type="button" id="tabLogin" class="on">התחברות</button><button type="button" id="tabReg">הרשמה</button></div>
-    <label>שם משתמש או אימייל<input id="authUser" name="username" autocomplete="username" required maxlength="60"></label>
-    <label>סיסמה<input id="authPass" name="password" type="password" autocomplete="current-password" required minlength="8"></label>
-    <div id="authErr" class="err"></div>
-    <button class="primary" id="authBtn">התחבר</button>
-    <p class="muted small">לכל משתמש יש חשבון משלו. הפרויקטים והסרטונים שלך פרטיים ולא מופיעים לאף אחד אחר.</p>
-  </form>
+  <div class="auth-shell">
+    <section class="auth-showcase">
+      <a class="auth-brand" href="/"><span class="auth-brand-mark">C</span><span>CLIPS <b>STUDIO</b></span></a>
+      <div class="auth-showcase-copy">
+        <span class="auth-kicker">YOUR CREATIVE WORKSPACE</span>
+        <h1>הרעיונות שלך.<br><span>הסרטונים שלך.</span></h1>
+        <p>כל הפרויקטים, כלי העריכה והיצירה שלך — במקום אחד, מסודרים ומוכנים להמשך עבודה.</p>
+        <div class="auth-feature-list"><span>✦ פרויקטים אישיים ופרטיים</span><span>✦ ממשיכים בדיוק מהמקום שעצרת</span><span>✦ עריכה, אנימציה וכלי AI</span></div>
+      </div>
+      <div class="auth-showcase-foot">CLIPS STUDIO · CREATE WITHOUT LIMITS</div>
+    </section>
+    <form id="authForm" class="auth-card" autocomplete="on">
+      <div class="auth-card-heading"><span class="auth-kicker">ברוכים הבאים ל־CLIPS STUDIO</span><h2 id="authTitle">טוב שחזרת!</h2><p id="authSubtitle">התחבר לחשבון שלך והמשך ליצור.</p></div>
+      <div class="tabs2"><button type="button" id="tabLogin" class="on">התחברות</button><button type="button" id="tabReg">פתיחת חשבון</button></div>
+      <label>שם משתמש או אימייל<input id="authUser" name="username" autocomplete="username" placeholder="השם שלך" required maxlength="60"></label>
+      <label>סיסמה<input id="authPass" name="password" type="password" autocomplete="current-password" placeholder="לפחות 8 תווים" required minlength="8"></label>
+      <div id="authErr" class="err" role="alert"></div>
+      <button class="primary auth-submit" id="authBtn">התחבר לחשבון <span>←</span></button>
+      <p class="auth-privacy">🔒 הפרויקטים שלך פרטיים ומוצגים רק בחשבון שלך.</p>
+    </form>
+  </div>
 </div>
 
 <div id="app" class="app hidden" dir="ltr">
@@ -28,7 +39,7 @@
     <div class="grow"></div>
     <button id="undoBtn" class="ghost" title="Ctrl+Z" disabled>↶ בטל</button>
     <button id="exportBtn" class="primary" disabled>ייצוא MP4</button>
-    <div class="user" dir="rtl"><span id="userName"></span><button id="logoutBtn" class="ghost">התנתק</button></div>
+    <div class="user user-welcome" dir="rtl"><span class="user-avatar" id="userAvatar">U</span><span class="user-greeting">שלום, <b id="userName"></b></span><button id="logoutBtn" class="ghost">התנתק</button></div>
   </header>
 
   <nav class="workspace-nav" aria-label="סביבת עבודה">

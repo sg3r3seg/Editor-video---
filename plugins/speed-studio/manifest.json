@@ -1,0 +1,14 @@
+{
+  "id": "speed-studio",
+  "name": "Speed Studio",
+  "version": "1.0.0",
+  "author": "CLIPS STUDIO",
+  "core": true,
+  "description": "שליטה במהירות הסרטון, הילוך איטי ומהיר. הרכיב משתמש במנוע התצוגה והייצוא הקיים.",
+  "features": [
+    "0.25× עד 4×",
+    "Slow Motion",
+    "Fast Motion",
+    "Preview + MP4"
+  ]
+}
