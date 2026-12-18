@@ -8,7 +8,7 @@ const media = require('./lib/media');
 const { sanitizePlan, defaultPlan } = require('./lib/plan');
 const { planWithClaude, planHeuristic } = require('./lib/planner');
 const { transcribe, configured: sttConfigured, parseSrt } = require('./lib/transcribe');
-const { render, ensureFonts } = require('./lib/render');
+const { render, renderGreenScreen, ensureFonts } = require('./lib/render');
 const fxlib = require('./lib/fxlib');
 
 const app = express();
@@ -83,6 +83,19 @@ app.post('/api/plugins/:pid/:action', auth.requireUser, (req, res) => {
 
 // ---- projects
 const upload = multer({ dest: path.join(auth.DATA, 'tmp'), limits: { fileSize: MAX_MB * 1024 * 1024, files: 1 } });
+const logoUpload = multer({ dest: path.join(auth.DATA, 'tmp'), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+const receiveLogo = (req, res, next) => logoUpload.single('logo')(req, res, (err) => {
+  if (err) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: 'הלוגו לא התקבל. אפשר להעלות PNG, JPG או WebP עד 8MB.' });
+  next();
+});
+const findLogoFile = (dir, id) => {
+  if (!/^[a-f0-9]{16}$/.test(id || '')) return null;
+  for (const ext of ['.png', '.jpg', '.jpeg', '.webp']) {
+    const file = path.join(dir, id + ext);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+};
 app.get('/api/projects', auth.requireUser, (req, res) => {
   const dir = userDir(req.user); fs.mkdirSync(dir, { recursive: true });
   const list = fs.readdirSync(dir).filter(idOk).map((id) => { try { return pub(readJson(path.join(dir, id, 'project.json'))); } catch { return null; } }).filter(Boolean);
@@ -114,6 +127,29 @@ app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => { fs
 app.patch('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
   req.project.name = String(req.body.name || req.project.name).replace(/[\u0000-\u001f<>]/g, '').slice(0, 60); req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project); res.json(pub(req.project));
+});
+app.post('/api/projects/:id/assets/logo', auth.requireUser, ownProject, (req, res, next) => {
+  if (!req.user.plugins.includes('motion-clips')) return res.status(403).json({ error: 'צריך להתקין את Motion Clips כדי להעלות לוגו' });
+  next();
+}, receiveLogo, (req, res) => {
+  const file = req.file;
+  if (!file) return res.status(400).json({ error: 'בחר קובץ לוגו' });
+  const header = fs.readFileSync(file.path).subarray(0, 12);
+  let ext = '';
+  if (header.length >= 8 && header[0] === 0x89 && header.toString('ascii', 1, 4) === 'PNG') ext = '.png';
+  else if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) ext = '.jpg';
+  else if (header.length >= 12 && header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP') ext = '.webp';
+  if (!ext) { fs.rmSync(file.path, { force: true }); return res.status(415).json({ error: 'פורמט לא נתמך. השתמש ב-PNG, JPG או WebP.' }); }
+  const id = crypto.randomBytes(8).toString('hex');
+  const dir = path.join(req.pdir, 'assets'); fs.mkdirSync(dir, { recursive: true });
+  fs.renameSync(file.path, path.join(dir, id + ext));
+  res.status(201).json({ assetId: id });
+});
+app.get('/api/projects/:id/assets/:assetId', auth.requireUser, ownProject, (req, res) => {
+  const file = findLogoFile(path.join(req.pdir, 'assets'), req.params.assetId);
+  if (!file) return res.status(404).json({ error: 'קובץ הלוגו לא נמצא' });
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.sendFile(file);
 });
 app.get('/api/projects/:id/video', auth.requireUser, ownProject, (req, res) => res.sendFile(path.join(req.pdir, 'source' + req.project.ext)));
 app.get('/api/projects/:id/strip.jpg', auth.requireUser, ownProject, (req, res) => res.sendFile(path.join(req.pdir, 'strip.jpg')));
@@ -179,7 +215,7 @@ app.post('/api/projects/:id/render', auth.requireUser, ownProject, ah(async (req
   const plan = sanitizePlan(req.body.plan || req.project.plan, ctxOf(req)); await fillSilence(req, plan); savePlan(req, plan);
   const jid = crypto.randomBytes(8).toString('hex'); const job = { uid: req.user.id, pid: req.project.id, status: 'running', pct: 0 }; jobs.set(jid, job);
   const out = path.join(req.pdir, 'output.mp4'); const tmpOut = path.join(req.pdir, 'output.tmp.mp4');
-  render({ src: path.join(req.pdir, 'source' + req.project.ext), meta: req.project.meta, plan, workDir: path.join(req.pdir, 'work'), outFile: tmpOut, onPct: (p) => { job.pct = p; } })
+  render({ src: path.join(req.pdir, 'source' + req.project.ext), meta: req.project.meta, plan, assetDir: path.join(req.pdir, 'assets'), workDir: path.join(req.pdir, 'work'), outFile: tmpOut, onPct: (p) => { job.pct = p; } })
     .then((r) => { fs.renameSync(tmpOut, out); Object.assign(job, { status: 'done', pct: 100, ...r }); })
     .catch((e) => { console.error('render', e.message); fs.rmSync(tmpOut, { force: true }); Object.assign(job, { status: 'error', error: 'הייצוא נכשל' }); });
   res.json({ job: jid });
@@ -188,6 +224,22 @@ app.get('/api/projects/:id/jobs/:jid', auth.requireUser, ownProject, (req, res) 
   const j = jobs.get(req.params.jid); if (!j || j.uid !== req.user.id || j.pid !== req.project.id) return res.status(404).json({ error: 'לא נמצא' });
   res.json({ status: j.status, pct: j.pct, error: j.error });
 });
+app.get('/api/projects/:id/overlays/:overlayId/greenscreen.mp4', auth.requireUser, ownProject, ah(async (req, res) => {
+  if (!req.user.plugins.includes('motion-clips')) return res.status(403).json({ error: 'צריך להתקין את Motion Clips' });
+  if (!/^[a-f0-9]{8}$/.test(req.params.overlayId || '')) return res.status(404).json({ error: 'האנימציה לא נמצאה' });
+  const plan = sanitizePlan(req.project.plan, ctxOf(req));
+  const tempDir = fs.mkdtempSync(path.join(req.pdir, 'greenscreen-'));
+  const outFile = path.join(tempDir, 'motion-clips-green-screen.mp4');
+  try {
+    await renderGreenScreen({ projectDir: req.pdir, meta: req.project.meta, plan, overlayId: req.params.overlayId, outFile });
+    res.download(outFile, 'motion-clips-green-screen.mp4', () => fs.rmSync(tempDir, { recursive: true, force: true }));
+  } catch (e) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    console.error('green screen export', e.message);
+    res.status(500).json({ error: e.message || 'יצירת מסך ירוק נכשלה' });
+  }
+}));
+
 app.get('/api/projects/:id/output.mp4', auth.requireUser, ownProject, (req, res) => {
   const f = path.join(req.pdir, 'output.mp4'); if (!fs.existsSync(f)) return res.status(404).json({ error: 'עוד לא יוצא' });
   const dl = req.query.download ? { headers: { 'Content-Disposition': `attachment; filename="clip-${req.project.id.slice(0, 6)}.mp4"` } } : {};
