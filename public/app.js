@@ -53,7 +53,7 @@ const ctx = ovl.getContext('2d');
 /* ---------------- auth ---------------- */
 let regMode = false;
 function showAuth() { $('#app').classList.add('hidden'); $('#auth').classList.remove('hidden'); }
-function setMode(reg) { regMode = reg; $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authBtn').textContent = reg ? 'צור חשבון' : 'התחבר'; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password'; $('#authErr').textContent = ''; }
+function setMode(reg) { regMode = reg; $('#tabLogin').classList.toggle('on', !reg); $('#tabReg').classList.toggle('on', reg); $('#authBtn').innerHTML = reg ? 'יצירת חשבון <span>←</span>' : 'התחבר לחשבון <span>←</span>'; $('#authPass').autocomplete = reg ? 'new-password' : 'current-password'; $('#authTitle').textContent = reg ? 'מצטרפים ויוצרים' : 'טוב שחזרת!'; $('#authSubtitle').textContent = reg ? 'פתח חשבון אישי ושמור את כל הפרויקטים שלך במקום אחד.' : 'התחבר לחשבון שלך והמשך ליצור.'; $('#authPass').placeholder = reg ? 'בחר סיסמה (לפחות 8 תווים)' : 'הסיסמה שלך'; $('#authErr').textContent = ''; }
 $('#tabLogin').onclick = () => setMode(false); $('#tabReg').onclick = () => setMode(true);
 $('#authForm').onsubmit = async (e) => {
   e.preventDefault(); $('#authErr').textContent = '';
@@ -66,7 +66,7 @@ $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST
 async function boot() {
   try { S.me = await api('/api/me'); } catch { return showAuth(); }
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
-  $('#userName').textContent = S.me.username;
+  $('#userName').textContent = S.me.username; $('#userAvatar').textContent = (S.me.username || 'U').trim().slice(0,1).toUpperCase();
   await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
   await Promise.all([loadPlugins(), loadProjects(), api('/api/catalog').then((c) => { S.catalog = c; })]);
   await document.fonts.load('900 40px Heebo').catch(() => {});
@@ -107,10 +107,16 @@ function renderLeft(soft) {
 
 function panelProjects() {
   const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
-  return [file, h('button', { class: 'primary', onclick: () => file.click() }, '+ פרויקט חדש (העלאת סרטון)'), h('div', { id: 'upStatus', class: 'muted small' }),
-    h('div', { class: 'plist' }, S.projects.length ? S.projects.map((p) => h('div', { class: 'item' + (S.project && S.project.id === p.id ? ' on' : ''), onclick: () => openProject(p.id) },
-      h('b', { dir: 'auto' }, p.name), h('small', {}, fmt(p.meta.duration)), h('button', { class: 'ghost danger', title: 'מחק', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('p', { class: 'muted' }, 'אין לך פרויקטים עדיין. העלה סרטון כדי להתחיל.')]),
-    h('p', { class: 'muted small' }, 'הפרויקטים האלה פרטיים: רק אתה רואה אותם.')];
+  const sorted = [...S.projects].sort((a,b) => (b.updated || 0) - (a.updated || 0));
+  const cards = sorted.length ? sorted.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
+    h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
+    h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
+    h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
+    h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('div', { class: 'project-empty' }, h('span', {}, '▧'), h('b', {}, 'עדיין אין כאן פרויקטים'), h('p', {}, 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))];
+  return [h('div', { class: 'projects-heading' }, h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')), h('span', { class: 'project-count' }, sorted.length + ' פרויקטים')),
+    file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'), h('div', { id: 'upStatus', class: 'muted small' }),
+    h('div', { class: 'project-grid' }, cards),
+    h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
 }
 function newProject(f) {
   const st = $('#upStatus'); const fd = new FormData(); fd.append('video', f); fd.append('name', f.name);
