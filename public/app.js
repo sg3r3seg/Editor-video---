@@ -295,7 +295,7 @@ function panelMotion() {
         h('input', { type: 'range', min: 0.08, max: 0.4, step: 0.01, value: sel.logoScale || 0.18, oninput: (e) => { const label = $('#motionLogoSize'); if (label) label.textContent = Math.round(Number(e.target.value) * 100) + '%'; }, onchange: ch('logoScale', Number) })),
       h('span', { id: 'motionLogoSize', class: 'muted small' }, Math.round((sel.logoScale || 0.18) * 100) + '% מגודל אזור האנימציה'),
       sel.logoAsset ? h('div', { class: 'row' },
-        h('button', { class: 'ghost', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoX = null; o.logoY = null; o.logoPosition = 'top-right'; } }); draw(); }, 'איפוס מיקום'),
+        h('button', { class: 'ghost', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoX = null; o.logoY = null; o.logoPosition = 'top-right'; } }); draw(); } }, 'איפוס מיקום'),
         h('button', { class: 'ghost danger', onclick: () => { mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { delete o.logoAsset; o.logoX = null; o.logoY = null; } }); renderLeft(); draw(); } }, 'הסר לוגו')) : null,
       h('button', { disabled: !S.project, onclick: () => downloadGreenScreen(sel.id) }, 'הורדת האנימציה על מסך ירוק')));
     out.push(h('div', { class: 'card' }, h('h4', {}, 'מאפייני האנימציה'),
