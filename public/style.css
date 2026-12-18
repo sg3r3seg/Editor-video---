@@ -242,3 +242,8 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .motion-logo-card .field{margin-top:2px}
 .motion-logo-card input[type=range]{accent-color:#45a6e8}
 .motion-logo-card button{font-size:12px}
+
+/* Direct drag positioning for a selected Motion Clips logo */
+.screen canvas.logo-drag-enabled{pointer-events:auto;cursor:grab;touch-action:none}
+.screen canvas.logo-drag-enabled:active{cursor:grabbing}
+.motion-logo-hint{line-height:1.65;padding:7px 9px;border:1px solid #33536b;border-radius:6px;background:#192a38;color:#b7d3e8}

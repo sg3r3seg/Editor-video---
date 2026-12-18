@@ -281,8 +281,9 @@ function panelMotion() {
       h('button', { disabled: !S.project, class: 'primary', onclick: () => logoFile.click() }, sel.logoAsset ? 'החלף לוגו' : 'העלה לוגו'),
       logoFile,
       sel.logoAsset ? h('div', { class: 'motion-logo-current' }, '✓ לוגו נוסף לאנימציה') : null,
-      h('label', { class: 'field' }, 'מיקום הלוגו',
-        h('select', { value: sel.logoPosition || 'top-right', onchange: ch('logoPosition') },
+      h('p', { class: 'muted small motion-logo-hint' }, 'כדי להזיז את הלוגו בחופשיות: השאר את האנימציה מסומנת בציר הזמן, עבור לרגע שבו היא מופיעה וגרור את הלוגו ישירות בחלון התצוגה.'),
+      h('label', { class: 'field' }, 'מיקום התחלתי',
+        h('select', { value: sel.logoPosition || 'top-right', onchange: (e) => mutate((p) => { const o = p.overlays.find((x) => x.id === sel.id); if (o) { o.logoPosition = e.target.value; o.logoX = null; o.logoY = null; } }) },
           [['top-right','ימין למעלה'],['top-left','שמאל למעלה'],['bottom-right','ימין למטה'],['bottom-left','שמאל למטה'],['center','במרכז']].map(([v,n]) => h('option', { value: v, selected: (sel.logoPosition || 'top-right') === v }, n)))),
       h('label', { class: 'field' }, 'גודל הלוגו',
         h('input', { type: 'range', min: 0.08, max: 0.4, step: 0.01, value: sel.logoScale || 0.18, oninput: (e) => { const label = $('#motionLogoSize'); if (label) label.textContent = Math.round(Number(e.target.value) * 100) + '%'; }, onchange: ch('logoScale', Number) })),
@@ -361,6 +362,67 @@ function sizeScreen() {
 window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline(); });
 
 const painters = new Map(); const logoImages = new Map(); let fxR = null;
+let activeLogoDrag = null;
+function logoCanvasPoint(e) {
+  const r = ovl.getBoundingClientRect();
+  if (!r.width || !r.height || !S.layout) return null;
+  return { x: (e.clientX - r.left) * S.layout.W / r.width, y: (e.clientY - r.top) * S.layout.H / r.height };
+}
+function selectedVisibleLogo() {
+  if (!S.layout || !S.sel) return null;
+  const c = S.layout.clips.find((x) => x.id === S.sel && x.logoAsset && S.outT >= x.o0 && S.outT <= x.o1);
+  if (!c) return null;
+  const image = logoForClip(c);
+  return image ? { clip: c, image } : null;
+}
+function finishLogoDrag(e) {
+  if (!activeLogoDrag) return;
+  activeLogoDrag = null;
+  try { if (e && ovl.hasPointerCapture(e.pointerId)) ovl.releasePointerCapture(e.pointerId); } catch {}
+  ovl.style.cursor = 'grab';
+  persistNow();
+  say('note', 'מיקום הלוגו נשמר בפרויקט.');
+  draw();
+}
+ovl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !S.plan || !S.layout) return;
+  const selected = selectedVisibleLogo();
+  if (!selected) return;
+  const point = logoCanvasPoint(e);
+  if (!point) return;
+  const { clip, image } = selected;
+  const box = { w: clip.box.w, h: clip.box.h };
+  const rect = M.logoRect(box, clip, image);
+  const x = point.x - clip.box.x, y = point.y - clip.box.y;
+  if (!rect || x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) return;
+  e.preventDefault();
+  pause();
+  snapshot();
+  activeLogoDrag = { id: clip.id, pointerId: e.pointerId, offsetX: x - rect.x, offsetY: y - rect.y };
+  try { ovl.setPointerCapture(e.pointerId); } catch {}
+  ovl.style.cursor = 'grabbing';
+});
+ovl.addEventListener('pointermove', (e) => {
+  if (!activeLogoDrag || !S.layout || !S.plan) return;
+  const point = logoCanvasPoint(e);
+  if (!point) return;
+  const layoutClip = S.layout.clips.find((x) => x.id === activeLogoDrag.id);
+  const planClip = S.plan.overlays.find((x) => x.id === activeLogoDrag.id);
+  if (!layoutClip || !planClip) return;
+  const image = logoForClip(layoutClip);
+  if (!image) return;
+  const rect = M.logoRect({ w: layoutClip.box.w, h: layoutClip.box.h }, layoutClip, image);
+  if (!rect) return;
+  const localX = point.x - layoutClip.box.x - activeLogoDrag.offsetX;
+  const localY = point.y - layoutClip.box.y - activeLogoDrag.offsetY;
+  const nx = rect.travelX > 0 ? M.clamp((localX - rect.pad) / rect.travelX, 0, 1) : 0;
+  const ny = rect.travelY > 0 ? M.clamp((localY - rect.pad) / rect.travelY, 0, 1) : 0;
+  planClip.logoX = layoutClip.logoX = nx;
+  planClip.logoY = layoutClip.logoY = ny;
+  draw();
+});
+ovl.addEventListener('pointerup', finishLogoDrag);
+ovl.addEventListener('pointercancel', finishLogoDrag);
 function logoForClip(c) {
   if (!c.logoAsset || !S.project) return null;
   const key = S.project.id + ':' + c.logoAsset;
@@ -392,14 +454,18 @@ function painterFor(c) {
   return painters.get(key);
 }
 function draw() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height); if (!S.layout) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ovl.width, ovl.height);
+  if (!S.layout) { ovl.classList.remove('logo-drag-enabled'); return; }
   const L = S.layout, k = ovl.width / L.W, t = S.outT; ctx.setTransform(k, 0, 0, k, 0, 0);
   for (const c of L.clips) {
     const lib = c.type === 'fx' || c.type === 'action'; const pb = lib ? painterFor(c) : null;
-    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); const logo = logoForClip(c); if (logo) M.drawLogo(ctx, { x: 0, y: 0, w: c.box.w, h: c.box.h }, c, logo); ctx.restore(); }
+    if (t >= c.o0 && t <= c.o1) { ctx.save(); ctx.translate(c.box.x, c.box.y); ctx.beginPath(); ctx.rect(0, 0, c.box.w, c.box.h); ctx.clip(); if (lib) { if (pb) pb.draw(ctx, t - c.o0); } else M.drawClip(ctx, c.box, c, t - c.o0); const logo = logoForClip(c); if (logo) { M.drawLogo(ctx, { x: 0, y: 0, w: c.box.w, h: c.box.h }, c, logo); if (c.id === S.sel) { const r = M.logoRect({ w: c.box.w, h: c.box.h }, c, logo); if (r) { ctx.save(); ctx.strokeStyle = '#70d7ff'; ctx.lineWidth = 2 / k; ctx.setLineDash([6 / k, 4 / k]); ctx.strokeRect(r.x - 3 / k, r.y - 3 / k, r.w + 6 / k, r.h + 6 / k); ctx.restore(); } } } ctx.restore(); }
   }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
+  const dragTarget = selectedVisibleLogo();
+  ovl.classList.toggle('logo-drag-enabled', !!dragTarget);
+  if (!activeLogoDrag) ovl.style.cursor = dragTarget ? 'grab' : 'default';
 }
 function updateClock() {
   const L = S.layout; if (!L) return; S.outT = Math.min(L.tl.outDuration, L.tl.srcToOut(video.currentTime));
