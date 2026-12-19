@@ -382,3 +382,42 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 /* Direct manipulation for Motion Clips elements in the preview monitor */
 .screen canvas.overlay-drag-enabled{pointer-events:auto;cursor:move;touch-action:none}
 .screen canvas.overlay-drag-enabled:active{cursor:grabbing}
+
+/* Project library workspace and folder navigation */
+.project-library-layout{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:10px;align-items:start;direction:rtl;min-width:0}
+.project-library-main{min-width:0;display:grid;gap:9px}
+.project-folder-list{position:sticky;top:0;display:grid;gap:6px;align-content:start;min-width:0;padding:9px 7px;border:1px solid #35465b;border-radius:11px;background:linear-gradient(180deg,#1a2635,#111923)}
+.project-folder-title{font-size:11px;font-weight:900;color:#b9d9f5;padding:2px 4px 5px}
+.project-folder-item{display:flex;align-items:center;gap:5px;min-width:0;width:100%;padding:8px 6px;border:1px solid transparent;border-radius:7px;background:transparent;color:#c6d4e3;text-align:right;font-size:10px}
+.project-folder-item:hover{background:#23364a;border-color:#3d607d}
+.project-folder-item.active{background:#17436b;border-color:#4ba8e7;color:#fff;box-shadow:inset -2px 0 #64caff}
+.project-folder-icon{font-size:14px;flex:0 0 auto}
+.project-folder-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.project-folder-count{font-size:9px;color:#8fa4ba;flex:0 0 auto}
+.project-folder-create{padding:8px 5px;border:1px dashed #4d7799;border-radius:7px;background:#15283a;color:#a9dcff;font-size:10px;font-weight:800}
+.project-folder-create:hover{background:#1d3a53;border-color:#70c5ff;color:#fff}
+.projects-heading-wide{align-items:center;padding:11px 12px;border:1px solid #334b63;border-radius:11px;background:linear-gradient(120deg,#192b40,#182030)}
+.projects-heading-wide h3{font-size:20px;margin:4px 0}
+.projects-heading-wide p{line-height:1.5}
+.project-content-heading{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:2px 0}
+.project-content-heading h4{font-size:14px;margin:2px 0}
+.project-library-toolbar{display:grid;gap:7px}
+.project-library-toolbar .project-library-tools{margin:0;grid-template-columns:minmax(0,1fr) 105px}
+.project-library-toolbar .project-new{width:100%;min-height:38px;padding:8px 10px}
+.project-folder-actions{display:flex;justify-content:flex-start}
+.project-folder-actions button{font-size:10px;padding:6px 8px}
+.project-card-folder{display:block;width:calc(100% - 18px);margin:0 9px 7px;min-width:0;padding:6px 7px;border:1px solid #3b526b;border-radius:7px;background:#131e2b;color:#cbd9e8;font:inherit;font-size:10px}
+.project-card-folder:focus{outline:2px solid #4b9cff66}
+.project-card-name{color:#f0f6ff!important;font-size:13px!important}
+.project-library-main .project-grid{grid-template-columns:minmax(0,1fr)}
+.project-library-main .project-card{min-width:0}
+.project-library-main .project-card-thumb{height:66px}
+.project-library-main .project-empty{padding:22px 8px}
+.project-invitations{margin-bottom:4px}
+@media(max-width:420px){
+ .project-library-layout{grid-template-columns:88px minmax(0,1fr);gap:6px}
+ .project-library-toolbar .project-library-tools{grid-template-columns:minmax(0,1fr) 88px}
+ .project-folder-item{padding:7px 4px;font-size:9px}
+ .project-folder-list{padding:7px 5px}
+ .projects-heading-wide h3{font-size:17px}
+}
