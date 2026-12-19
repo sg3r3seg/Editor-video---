@@ -291,3 +291,14 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .project-library-tools .project-search::placeholder{color:#8292a4}
 .project-library-tools .project-search:focus,.project-library-tools .project-sort:focus{outline:2px solid #4b9cff55;border-color:#4b9cff}
 @media(max-width:420px){.project-library-tools{grid-template-columns:1fr 125px;gap:6px}}
+
+
+/* CLIPS STUDIO — original timeline tool rail */
+.timeline-tools{width:48px;flex:0 0 48px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 5px;background:linear-gradient(180deg,#1d2733,#151b23);border-right:1px solid #354353;overflow-y:auto;z-index:2}
+.timeline-tool{width:36px;height:36px;min-height:36px;display:grid;grid-template-rows:20px 10px;align-content:center;justify-items:center;gap:1px;padding:2px;border:1px solid transparent;border-radius:6px;background:transparent;color:#b9c7d5;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+.timeline-tool:hover{background:#263b50;border-color:#45627e;color:#fff}
+.timeline-tool.active{background:linear-gradient(145deg,#174d78,#1d6da4);border-color:#55baff;color:#fff;box-shadow:0 0 0 1px #2c8dcb55,inset 0 1px #ffffff20}
+.timeline-tool-icon{font-size:19px;line-height:20px;font-weight:600}
+.timeline-tool-label{font-size:8px;line-height:10px;white-space:nowrap;opacity:.88}
+.timeline-tool:focus-visible{outline:2px solid #78caff;outline-offset:2px}
+@media(max-width:900px){.timeline-tools{width:42px;flex-basis:42px;padding:6px 3px}.timeline-tool{width:34px;height:34px;min-height:34px}}
