@@ -36,14 +36,15 @@ const WORKSPACE_INFO = {
 function setWorkspace(id){
  document.querySelectorAll('[data-workspace]').forEach(b=>b.classList.toggle('on',b.dataset.workspace===id));
  const target=WORKSPACE_TAB[id]||'projects';
- if(id==='motion'&&!installed('motion-clips')){S.tab='plugins';renderLeft();return;}
- if(id==='captions'&&!installed('subtitles-clips')){S.tab='plugins';renderLeft();return;}
+ if(id==='motion'&&!installed('motion-clips')){S.tab='plugins';renderLeft();if(matchMedia('(max-width:900px)').matches)setDock('tools');return;}
+ if(id==='captions'&&!installed('subtitles-clips')){S.tab='plugins';renderLeft();if(matchMedia('(max-width:900px)').matches)setDock('tools');return;}
  S.tab=target;renderLeft();
  if(WORKSPACE_INFO[id]){
    const [title,desc]=WORKSPACE_INFO[id], body=$('#leftBody');
    body.replaceChildren(h('div',{class:'card workspace-info'},h('h4',{},title),h('p',{},desc),
      h('span',{class:'pill'},'סטטוס: בפיתוח הדרגתי')));
  }
+ if(matchMedia('(max-width:900px)').matches)setDock('tools');
 }
 document.querySelectorAll('[data-workspace]').forEach(b=>b.addEventListener('click',()=>setWorkspace(b.dataset.workspace)));
 
