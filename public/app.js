@@ -59,7 +59,14 @@ $('#tabLogin').onclick = () => setMode(false); $('#tabReg').onclick = () => setM
 $('#authForm').onsubmit = async (e) => {
   e.preventDefault(); $('#authErr').textContent = '';
   try { await api(regMode ? '/api/register' : '/api/login', { method: 'POST', body: { username: $('#authUser').value, password: $('#authPass').value } }); $('#authPass').value = ''; await boot(); }
-  catch (er) { $('#authErr').textContent = er.message; }
+  catch (er) {
+    if (regMode && /כבר קיים חשבון/.test(er.message)) {
+      setMode(false);
+      $('#authErr').textContent = er.message;
+    } else {
+      $('#authErr').textContent = er.message;
+    }
+  }
 };
 $('#logoutBtn').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); pause(); S.project = null; S.plan = null; location.reload(); };
 
