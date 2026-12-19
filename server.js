@@ -291,6 +291,9 @@ app.get('/api/projects/:id/strip.jpg', auth.requireUser, ownProject, (req, res) 
 const ctxOf = (req) => ({ duration: req.project.meta.duration, plugins: req.user.plugins });
 
 app.put('/api/projects/:id/plan', auth.requireUser, ownProject, (req, res) => {
+  if (req.body.expectedUpdated != null && Number(req.body.expectedUpdated) !== Number(req.project.updated)) {
+    return res.status(409).json({ error: 'הפרויקט השתנה על ידי משתתף אחר. השינויים החדשים נטענים עכשיו.' });
+  }
   const plan = sanitizePlan(req.body.plan, ctxOf(req)); savePlan(req, plan); res.json({ plan, updated: req.project.updated });
 });
 
@@ -313,6 +316,9 @@ async function ensureCaptions(req, plan) {
 }
 
 app.post('/api/projects/:id/plan', auth.requireUser, ownProject, limit(60, 3600e3), ah(async (req, res) => {
+  if (req.body.expectedUpdated != null && Number(req.body.expectedUpdated) !== Number(req.project.updated)) {
+    return res.status(409).json({ error: 'הפרויקט השתנה על ידי משתתף אחר. טען את העדכון החדש לפני שליחת הוראה נוספת.' });
+  }
   const prompt = String(req.body.prompt || '').slice(0, 2000).trim(); if (!prompt) return res.status(400).json({ error: 'כתוב מה לערוך' });
   const ctx = ctxOf(req); const current = sanitizePlan(req.body.plan || req.project.plan, ctx);
   let r; let usedAI = true;
@@ -323,7 +329,7 @@ app.post('/api/projects/:id/plan', auth.requireUser, ownProject, limit(60, 3600e
   try { const st = await ensureCaptions(req, plan); if (st === 'no-key') notes.push('כדי לתמלל אוטומטית צריך מפתח תמלול בשרת. אפשר לייבא קובץ SRT בלשונית כתוביות-קליפס.'); if (st === 'no-audio') notes.push('בסרטון אין אודיו לתמלול.'); }
   catch (e) { console.error('stt', e.message); notes.push('התמלול נכשל. אפשר לייבא SRT.'); }
   savePlan(req, plan);
-  res.json({ plan, reply: r.reply, notes, usedAI });
+  res.json({ plan, reply: r.reply, notes, usedAI, updated: req.project.updated });
 }));
 
 app.post('/api/projects/:id/transcribe', auth.requireUser, ownProject, limit(20, 3600e3), ah(async (req, res) => {
