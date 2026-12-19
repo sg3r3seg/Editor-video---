@@ -476,7 +476,14 @@ function panelSubs() {
     ...caps.slice(0, 250).map((c, i) => h('div', { class: 'row' }, h('button', { class: 'ghost', style: 'padding:2px 6px', onclick: () => seekSrc(c.start) }, fmt(c.start)),
       h('input', { value: c.text, dir: 'auto', onchange: (e) => mutate((p) => { p.captions[i].text = e.target.value; delete p.captions[i].words; }) })))];
 }
-function persistNow() { clearTimeout(saveT); if (S.project) api(`/api/projects/${S.project.id}/plan`, { method: 'PUT', body: { plan: S.plan } }).catch(() => {}); }
+function persistNow() {
+  clearTimeout(saveT);
+  if (!S.project) return;
+  const projectId = S.project.id;
+  api(`/api/projects/${projectId}/plan`, { method: 'PUT', body: { plan: S.plan, expectedUpdated: S.project.updated } })
+    .then((r) => { if (S.project && S.project.id === projectId && r.updated) S.project.updated = r.updated; })
+    .catch((e) => say('note', e.message || 'השמירה נכשלה'));
+}
 async function transcribeNow() {
   say('note', 'מתמלל…'); try { const r = await api(`/api/projects/${S.project.id}/transcribe`, { method: 'POST' }); snapshot(); setPlan(r.plan); say('note', `נוצרו ${r.plan.captions.length} שורות כתוביות`); renderLeft(); } catch (e) { say('note', e.message); }
 }
@@ -492,20 +499,44 @@ window.addEventListener('resize', () => { sizeScreen(); draw(); renderTimeline()
 
 const painters = new Map(); const logoImages = new Map(); let fxR = null;
 let activeLogoDrag = null;
+let activeOverlayDrag = null;
 function logoCanvasPoint(e) {
   const r = ovl.getBoundingClientRect();
   if (!r.width || !r.height || !S.layout) return null;
   return { x: (e.clientX - r.left) * S.layout.W / r.width, y: (e.clientY - r.top) * S.layout.H / r.height };
 }
+function releaseCanvasPointer(e) {
+  try { if (e && ovl.hasPointerCapture(e.pointerId)) ovl.releasePointerCapture(e.pointerId); } catch {}
+}
 function finishLogoDrag(e) {
   if (!activeLogoDrag) return;
   activeLogoDrag = null;
-  try { if (e && ovl.hasPointerCapture(e.pointerId)) ovl.releasePointerCapture(e.pointerId); } catch {}
+  releaseCanvasPointer(e);
   ovl.style.cursor = 'grab';
   persistNow();
   if (S.tab === 'motion') renderLeft();
   say('note', 'מיקום וגודל הלוגו נשמרו בפרויקט.');
   draw();
+}
+function finishOverlayDrag(e) {
+  if (!activeOverlayDrag) return;
+  activeOverlayDrag = null;
+  releaseCanvasPointer(e);
+  ovl.style.cursor = 'move';
+  persistNow();
+  if (S.tab === 'motion') renderLeft();
+  say('note', 'המיקום והגודל של האלמנט נשמרו בפרויקט.');
+  draw();
+}
+function visibleOverlayClips() {
+  if (!S.layout) return [];
+  return S.layout.clips.filter((c) => c.type !== 'fx' && c.type !== 'transition' && S.outT >= c.o0 && S.outT <= c.o1);
+}
+function overlayCorners(box) {
+  return [
+    ['nw', box.x, box.y], ['ne', box.x + box.w, box.y],
+    ['sw', box.x, box.y + box.h], ['se', box.x + box.w, box.y + box.h]
+  ];
 }
 ovl.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || !S.plan || !S.layout || S.playing) return;
@@ -513,8 +544,8 @@ ovl.addEventListener('pointerdown', (e) => {
   if (!point) return;
   const cssScale = S.layout.W / Math.max(1, ovl.getBoundingClientRect().width);
   const handleRadius = 12 * cssScale;
-  let hit = null;
-  // Search from the topmost visible Motion layer so a click can select its logo directly.
+  let logoHit = null;
+  // Logos have their own independent position and size controls.
   for (const clip of [...S.layout.clips].reverse()) {
     if (!clip.logoAsset || S.outT < clip.o0 || S.outT > clip.o1) continue;
     const image = logoForClip(clip);
@@ -522,68 +553,119 @@ ovl.addEventListener('pointerdown', (e) => {
     const rect = M.logoRect({ w: S.layout.W, h: S.layout.H }, clip, image);
     if (!rect) continue;
     const x = point.x, y = point.y;
-    const corners = [
-      ['nw', rect.x, rect.y], ['ne', rect.x + rect.w, rect.y],
-      ['sw', rect.x, rect.y + rect.h], ['se', rect.x + rect.w, rect.y + rect.h]
-    ];
-    const handle = corners.find(([, hx, hy]) => Math.hypot(x - hx, y - hy) <= handleRadius);
+    const handle = overlayCorners(rect).find(([, hx, hy]) => Math.hypot(x - hx, y - hy) <= handleRadius);
     const inside = x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
-    if (handle || inside) { hit = { clip, rect, x, y, handle: handle && handle[0] }; break; }
+    if (handle || inside) { logoHit = { clip, rect, x, y, handle: handle && handle[0] }; break; }
   }
-  if (!hit) return;
+  if (logoHit) {
+    e.preventDefault();
+    pause();
+    S.sel = logoHit.clip.id;
+    if (S.tab === 'motion') renderLeft();
+    renderTimeline();
+    snapshot();
+    const centerX = logoHit.rect.x + logoHit.rect.w / 2, centerY = logoHit.rect.y + logoHit.rect.h / 2;
+    const startDistance = Math.max(1, Math.hypot(logoHit.x - centerX, logoHit.y - centerY));
+    activeLogoDrag = {
+      id: logoHit.clip.id, pointerId: e.pointerId,
+      mode: logoHit.handle ? 'resize' : 'move',
+      offsetX: logoHit.x - logoHit.rect.x, offsetY: logoHit.y - logoHit.rect.y,
+      centerX, centerY, startDistance,
+      initialScale: Number(logoHit.clip.logoScale) || 0.18
+    };
+    try { ovl.setPointerCapture(e.pointerId); } catch {}
+    ovl.style.cursor = logoHit.handle ? 'nwse-resize' : 'grabbing';
+    draw();
+    return;
+  }
+
+  // Select, move and resize normal Motion Clips elements directly on the preview.
+  let overlayHit = null;
+  for (const clip of [...visibleOverlayClips()].reverse()) {
+    const box = clip.box, x = point.x, y = point.y;
+    const handle = overlayCorners(box).find(([, hx, hy]) => Math.hypot(x - hx, y - hy) <= handleRadius);
+    const inside = x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+    if (handle || inside) { overlayHit = { clip, box, x, y, handle: handle && handle[0] }; break; }
+  }
+  if (!overlayHit) return;
   e.preventDefault();
   pause();
-  S.sel = hit.clip.id;
+  S.sel = overlayHit.clip.id;
   if (S.tab === 'motion') renderLeft();
   renderTimeline();
   snapshot();
-  const centerX = hit.rect.x + hit.rect.w / 2, centerY = hit.rect.y + hit.rect.h / 2;
-  const startDistance = Math.max(1, Math.hypot(hit.x - centerX, hit.y - centerY));
-  activeLogoDrag = {
-    id: hit.clip.id, pointerId: e.pointerId,
-    mode: hit.handle ? 'resize' : 'move',
-    offsetX: hit.x - hit.rect.x, offsetY: hit.y - hit.rect.y,
-    centerX, centerY, startDistance,
-    initialScale: Number(hit.clip.logoScale) || 0.18
+  const centerX = overlayHit.box.x + overlayHit.box.w / 2;
+  const centerY = overlayHit.box.y + overlayHit.box.h / 2;
+  activeOverlayDrag = {
+    id: overlayHit.clip.id, pointerId: e.pointerId,
+    mode: overlayHit.handle ? 'resize' : 'move',
+    startX: overlayHit.x, startY: overlayHit.y,
+    centerX, centerY,
+    startDistance: Math.max(1, Math.hypot(overlayHit.x - centerX, overlayHit.y - centerY)),
+    initialScale: Number(overlayHit.clip.transformScale) || 1,
+    W: S.layout.W, H: S.layout.H
   };
   try { ovl.setPointerCapture(e.pointerId); } catch {}
-  ovl.style.cursor = hit.handle ? 'nwse-resize' : 'grabbing';
+  ovl.style.cursor = overlayHit.handle ? 'nwse-resize' : 'grabbing';
   draw();
 });
 ovl.addEventListener('pointermove', (e) => {
-  if (!activeLogoDrag || !S.layout || !S.plan) return;
+  if (!S.layout || !S.plan) return;
   const point = logoCanvasPoint(e);
   if (!point) return;
-  const layoutClip = S.layout.clips.find((x) => x.id === activeLogoDrag.id);
-  const planClip = S.plan.overlays.find((x) => x.id === activeLogoDrag.id);
-  if (!layoutClip || !planClip) return;
-  const image = logoForClip(layoutClip);
-  if (!image) return;
-  const localX = point.x, localY = point.y;
-  if (activeLogoDrag.mode === 'resize') {
-    const distance = Math.max(1, Math.hypot(localX - activeLogoDrag.centerX, localY - activeLogoDrag.centerY));
-    const scale = M.clamp(activeLogoDrag.initialScale * distance / activeLogoDrag.startDistance, 0.08, 0.4);
-    planClip.logoScale = layoutClip.logoScale = scale;
-    const resized = M.logoRect({ w: S.layout.W, h: S.layout.H }, layoutClip, image);
-    if (resized) {
-      const nx = resized.travelX > 0 ? M.clamp((activeLogoDrag.centerX - resized.w / 2 - resized.pad) / resized.travelX, 0, 1) : 0;
-      const ny = resized.travelY > 0 ? M.clamp((activeLogoDrag.centerY - resized.h / 2 - resized.pad) / resized.travelY, 0, 1) : 0;
+
+  if (activeLogoDrag) {
+    const layoutClip = S.layout.clips.find((x) => x.id === activeLogoDrag.id);
+    const planClip = S.plan.overlays.find((x) => x.id === activeLogoDrag.id);
+    if (!layoutClip || !planClip) return;
+    const image = logoForClip(layoutClip);
+    if (!image) return;
+    const localX = point.x, localY = point.y;
+    if (activeLogoDrag.mode === 'resize') {
+      const distance = Math.max(1, Math.hypot(localX - activeLogoDrag.centerX, localY - activeLogoDrag.centerY));
+      const scale = M.clamp(activeLogoDrag.initialScale * distance / activeLogoDrag.startDistance, 0.08, 0.4);
+      planClip.logoScale = layoutClip.logoScale = scale;
+      const resized = M.logoRect({ w: S.layout.W, h: S.layout.H }, layoutClip, image);
+      if (resized) {
+        const nx = resized.travelX > 0 ? M.clamp((activeLogoDrag.centerX - resized.w / 2 - resized.pad) / resized.travelX, 0, 1) : 0;
+        const ny = resized.travelY > 0 ? M.clamp((activeLogoDrag.centerY - resized.h / 2 - resized.pad) / resized.travelY, 0, 1) : 0;
+        planClip.logoX = layoutClip.logoX = nx;
+        planClip.logoY = layoutClip.logoY = ny;
+      }
+    } else {
+      const rect = M.logoRect({ w: layoutClip.box.w, h: layoutClip.box.h }, layoutClip, image);
+      if (!rect) return;
+      const topX = localX - activeLogoDrag.offsetX, topY = localY - activeLogoDrag.offsetY;
+      const nx = rect.travelX > 0 ? M.clamp((topX - rect.pad) / rect.travelX, 0, 1) : 0;
+      const ny = rect.travelY > 0 ? M.clamp((topY - rect.pad) / rect.travelY, 0, 1) : 0;
       planClip.logoX = layoutClip.logoX = nx;
       planClip.logoY = layoutClip.logoY = ny;
     }
-  } else {
-    const rect = M.logoRect({ w: layoutClip.box.w, h: layoutClip.box.h }, layoutClip, image);
-    if (!rect) return;
-    const topX = localX - activeLogoDrag.offsetX, topY = localY - activeLogoDrag.offsetY;
-    const nx = rect.travelX > 0 ? M.clamp((topX - rect.pad) / rect.travelX, 0, 1) : 0;
-    const ny = rect.travelY > 0 ? M.clamp((topY - rect.pad) / rect.travelY, 0, 1) : 0;
-    planClip.logoX = layoutClip.logoX = nx;
-    planClip.logoY = layoutClip.logoY = ny;
+    draw();
+    return;
   }
-  draw();
+
+  if (activeOverlayDrag) {
+    const layoutClip = S.layout.clips.find((x) => x.id === activeOverlayDrag.id);
+    const planClip = S.plan.overlays.find((x) => x.id === activeOverlayDrag.id);
+    if (!layoutClip || !planClip) return;
+    if (activeOverlayDrag.mode === 'resize') {
+      const distance = Math.max(1, Math.hypot(point.x - activeOverlayDrag.centerX, point.y - activeOverlayDrag.centerY));
+      planClip.transformScale = M.clamp(activeOverlayDrag.initialScale * distance / activeOverlayDrag.startDistance, 0.15, 2.5);
+    } else {
+      const centerX = activeOverlayDrag.centerX + point.x - activeOverlayDrag.startX;
+      const centerY = activeOverlayDrag.centerY + point.y - activeOverlayDrag.startY;
+      planClip.transformX = M.clamp(centerX / activeOverlayDrag.W, 0, 1);
+      planClip.transformY = M.clamp(centerY / activeOverlayDrag.H, 0, 1);
+    }
+    layoutClip.box = M.clipBox(planClip, activeOverlayDrag.W, activeOverlayDrag.H);
+    draw();
+  }
 });
 ovl.addEventListener('pointerup', finishLogoDrag);
+ovl.addEventListener('pointerup', finishOverlayDrag);
 ovl.addEventListener('pointercancel', finishLogoDrag);
+ovl.addEventListener('pointercancel', finishOverlayDrag);
 function logoForClip(c) {
   if (!c.logoAsset || !S.project) return null;
   const key = S.project.id + ':' + c.logoAsset;
@@ -651,9 +733,25 @@ function draw() {
   }
   const st = L.states.find((s) => t >= s.o0 && t < s.o1);
   if (st) { ctx.save(); ctx.translate(L.capBox.x, L.capBox.y); M.drawCaption(ctx, L.capBox, st, S.plan.subtitles, t); ctx.restore(); }
+  const selected = L.clips.find((c) => c.id === S.sel && t >= c.o0 && t <= c.o1 && c.type !== 'fx' && c.type !== 'transition');
+  if (selected) {
+    const b = selected.box, cssScale = L.W / Math.max(1, ovl.getBoundingClientRect().width);
+    const handle = 14 * cssScale, half = handle / 2;
+    ctx.save();
+    ctx.strokeStyle = '#65c7ff'; ctx.lineWidth = 2 / cssScale; ctx.setLineDash([7 / cssScale, 4 / cssScale]);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.setLineDash([]);
+    overlayCorners(b).forEach(([, hx, hy]) => {
+      ctx.fillStyle = '#f4fbff'; ctx.strokeStyle = '#087fc2'; ctx.lineWidth = 1.5 / cssScale;
+      ctx.fillRect(hx - half, hy - half, handle, handle); ctx.strokeRect(hx - half, hy - half, handle, handle);
+    });
+    ctx.restore();
+  }
   const hasVisibleLogo = L.clips.some((c) => c.logoAsset && S.outT >= c.o0 && S.outT <= c.o1 && !!logoForClip(c));
+  const hasDraggableOverlay = visibleOverlayClips().length > 0;
   ovl.classList.toggle('logo-drag-enabled', hasVisibleLogo);
-  if (!activeLogoDrag) ovl.style.cursor = hasVisibleLogo ? 'grab' : 'default';
+  ovl.classList.toggle('overlay-drag-enabled', hasDraggableOverlay);
+  if (!activeLogoDrag && !activeOverlayDrag) ovl.style.cursor = hasVisibleLogo ? 'grab' : hasDraggableOverlay ? 'move' : 'default';
 }
 function updateClock() {
   const L = S.layout; if (!L) return; S.outT = Math.min(L.tl.outDuration, L.tl.srcToOut(video.currentTime));
