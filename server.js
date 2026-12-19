@@ -163,7 +163,7 @@ app.get('/api/project-folders', auth.requireUser, (req, res) => {
   res.json(Array.isArray(folders) ? folders : []);
 });
 app.post('/api/project-folders', auth.requireUser, (req, res) => {
-  const name = String(req.body.name || '').replace(/[\\u0000-\\u001f<>]/g, '').trim().slice(0, 40);
+  const name = String(req.body.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: 'צריך לתת שם לתיקייה' });
   const file = path.join(userDir(req.user), 'folders.json');
   let folders = []; try { folders = readJson(file); } catch {}
@@ -177,7 +177,7 @@ app.patch('/api/project-folders/:id', auth.requireUser, (req, res) => {
   let folders = []; try { folders = readJson(file); } catch {}
   const folder = folders.find((x) => x.id === req.params.id);
   if (!folder) return res.status(404).json({ error: 'התיקייה לא נמצאה' });
-  const name = String(req.body.name || '').replace(/[\\u0000-\\u001f<>]/g, '').trim().slice(0, 40);
+  const name = String(req.body.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: 'צריך לתת שם לתיקייה' });
   if (folders.some((x) => x.id !== folder.id && x.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return res.status(409).json({ error: 'כבר קיימת תיקייה בשם הזה' });
   folder.name = name; writeJson(file, folders); res.json(folder);
@@ -297,7 +297,7 @@ app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
   res.json({ ok: true });
 });
 app.patch('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
-  if (req.body.name != null) req.project.name = String(req.body.name || req.project.name).replace(/[\\u0000-\\u001f<>]/g, '').slice(0, 60);
+  if (req.body.name != null) req.project.name = String(req.body.name || req.project.name).replace(/[\u0000-\u001f<>]/g, '').slice(0, 60);
   if (req.body.folderId !== undefined) {
     if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להעביר אותו לתיקייה' });
     const foldersFile = path.join(userDir(req.user), 'folders.json');
