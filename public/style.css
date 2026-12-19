@@ -283,3 +283,11 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .project-delete{position:absolute;top:5px;right:5px;background:#111827bb;border-radius:7px;padding:2px 7px}
 .project-empty{grid-column:1/-1;display:grid;justify-items:center;text-align:center;padding:30px 15px;border:1px dashed #3a3a4b;border-radius:12px;color:#a7a9b8;gap:6px}.project-empty span{font-size:28px;color:#8b7bff}.project-empty b{color:#e8e8ee}.project-empty p{font-size:12px;margin:0}
 @media(max-width:760px){.auth-shell{grid-template-columns:1fr;min-height:0}.auth-showcase{display:none}.auth-card{padding:30px 24px}.auth{padding:12px}.project-grid{grid-template-columns:1fr 1fr}.user-greeting{font-size:11px}}
+
+
+/* Project dashboard search and sorting */
+.project-library-tools{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;margin:4px 0}
+.project-library-tools .project-search,.project-library-tools .project-sort{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid #3b4857;border-radius:7px;background:#111923;color:#e8f1fa;font:inherit;font-size:12px}
+.project-library-tools .project-search::placeholder{color:#8292a4}
+.project-library-tools .project-search:focus,.project-library-tools .project-sort:focus{outline:2px solid #4b9cff55;border-color:#4b9cff}
+@media(max-width:420px){.project-library-tools{grid-template-columns:1fr 125px;gap:6px}}
