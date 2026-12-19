@@ -171,10 +171,11 @@ app.post('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, 
   const invited = auth.findUserByUsername(username);
   if (!invited) return res.status(404).json({ error: 'לא נמצא חשבון כזה. האדם צריך להירשם ל־CLIPS STUDIO קודם.' });
   if (invited.id === req.user.id) return res.status(400).json({ error: 'אי אפשר להזמין את עצמך' });
-  req.project.collaborators = [...new Set([...(req.project.collaborators || []), invited.id])];
+  const current = req.project.collaborators || [];
+  if (!current.includes(invited.id) && current.length >= 20) return res.status(400).json({ error: 'אפשר לצרף עד 20 משתתפים לפרויקט' });
+  req.project.collaborators = [...new Set([...current, invited.id])];
   req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project);
-  if ((req.project.collaborators || []).length > 20) return res.status(400).json({ error: 'אפשר לצרף עד 20 משתתפים לפרויקט' });
   res.json({ ok: true, username: invited.username });
 });
 app.delete('/api/projects/:id/collaborators/:username', auth.requireUser, ownProject, (req, res) => {
