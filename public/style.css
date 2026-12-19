@@ -367,3 +367,14 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .download-nav-link{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:5px 10px;border:1px solid #42617a;border-radius:4px;color:#bce7ff;background:#172b3d;font-size:11px;font-weight:700;white-space:nowrap}
 .download-nav-link:hover{border-color:#55baff;background:#1e3e57;color:#fff}
 @media(max-width:900px){.download-nav-link{font-size:10px;padding:5px 7px;min-height:32px}}
+
+/* In-app project invitations */
+.project-invitations{display:grid;gap:9px;padding:13px;border:1px solid #4b6380;border-radius:12px;background:linear-gradient(145deg,#1d2a3a,#171d29)}
+.project-invitations-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#edf5ff}
+.invitation-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid #394b60;border-radius:9px;background:#121a25}
+.invitation-card>div:first-child{display:grid;gap:4px;min-width:0}
+.invitation-card strong{font-size:13px;overflow-wrap:anywhere}
+.invitation-card small{font-size:11px;color:#a8b6c8}
+.invitation-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.invitation-actions button{padding:7px 10px;font-size:11px;white-space:nowrap}
+@media(max-width:520px){.invitation-card{align-items:stretch;flex-direction:column}.invitation-actions{justify-content:flex-start}}
