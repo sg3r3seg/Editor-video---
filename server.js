@@ -228,7 +228,11 @@ app.post('/api/projects', auth.requireUser, upload.single('video'), ah(async (re
   try { meta.peaks = meta.hasAudio ? await media.peaks(src, meta.duration) : []; } catch { meta.peaks = []; }
   try { await media.strip(src, meta.duration, path.join(dir, 'strip.jpg')); meta.strip = true; } catch { meta.strip = false; }
   const name = String(req.body.name || f.originalname || 'פרויקט').replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) || 'פרויקט';
-  const project = { id, ownerId: req.user.id, collaborators: [], pendingInvitations: [], name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
+  const foldersFile = path.join(userDir(req.user), 'folders.json');
+  let folders = []; try { folders = readJson(foldersFile); } catch {}
+  const requestedFolder = String(req.body.folderId || '');
+  const folderId = folders.some((folder) => folder.id === requestedFolder) ? requestedFolder : null;
+  const project = { id, ownerId: req.user.id, collaborators: [], pendingInvitations: [], folderId, name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
   writeJson(path.join(dir, 'project.json'), project);
   res.json(project);
 }));
