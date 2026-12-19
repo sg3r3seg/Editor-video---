@@ -111,7 +111,7 @@ function panelProjects() {
   let query = '';
   let sortMode = 'recent';
   const heading = h('div', { class: 'projects-heading' },
-    h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')),
+    h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'ספריית הסרטונים והפרויקטים'), h('p', {}, 'הסרטונים שערכת, הפרויקטים שלך וכל מה ששותף איתך — ממשיכים מכאן.')),
     h('span', { class: 'project-count' }, S.projects.length + ' פרויקטים'));
   const search = h('input', {
     class: 'project-search', type: 'search', placeholder: 'חיפוש לפי שם פרויקט…',
@@ -147,14 +147,14 @@ function panelProjects() {
   return [heading, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
     h('div', { class: 'project-library-tools' }, search, sort),
     h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
-    h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
+    h('p', { class: 'muted small' }, 'הפרויקטים הפרטיים שלך והפרויקטים ששותפו איתך מופיעים כאן. רק מוזמנים יכולים לפתוח פרויקט משותף.')];
 }
 async function manageCollaborators(p) {
   try {
     const data = await api('/api/projects/' + p.id + '/collaborators');
     if (!data.owner) { alert('רק בעל הפרויקט יכול לנהל משתתפים.'); return; }
     const existing = data.collaborators.map((x) => x.username);
-    const action = prompt('משתתפים קיימים: ' + (existing.length ? existing.join(', ') : 'אין עדיין') + '\\n\\nהקלד שם משתמש להזמנה או להסרה (להסרה הוסף סימן מינוס לפני השם):');
+    const action = prompt('משתתפים קיימים: ' + (existing.length ? existing.join(', ') : 'אין עדיין') + '. להזמנה הקלד שם משתמש; להסרה הקלד מינוס ואז שם משתמש.');
     if (!action || !action.trim()) return;
     const value = action.trim();
     if (value.startsWith('-')) {
