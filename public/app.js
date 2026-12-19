@@ -195,7 +195,7 @@ function panelProjects() {
     folderRail.replaceChildren(
       h('div', { class: 'project-folder-title' }, 'התיקיות שלי'),
       makeFolderButton('all', 'כל הפרויקטים', S.projects.length, '▦'),
-      makeFolderButton('uncategorized', 'ללא תיקייה', S.projects.filter((p) => !p.folderId).length, '▧'),
+      makeFolderButton('uncategorized', 'ללא תיקייה', S.projects.filter((p) => p.shared || !p.folderId).length, '▧'),
       ...S.folders.map((folder) => makeFolderButton(folder.id, folder.name, owned.filter((p) => p.folderId === folder.id).length, '📁')),
       h('button', { type: 'button', class: 'project-folder-create', onclick: createProjectFolder }, '+ יצירת תיקייה')
     );
@@ -239,7 +239,7 @@ function panelProjects() {
     const filtered = S.projects.filter((p) => {
       const matchesQuery = String(p.name || '').toLocaleLowerCase('he').includes(query);
       const matchesFolder = S.activeFolder === 'all' ||
-        (S.activeFolder === 'uncategorized' ? !p.folderId : p.folderId === S.activeFolder);
+        (S.activeFolder === 'uncategorized' ? (p.shared || !p.folderId) : (!p.shared && p.folderId === S.activeFolder));
       return matchesQuery && matchesFolder;
     });
     filtered.sort((a,b) => sortMode === 'name'
