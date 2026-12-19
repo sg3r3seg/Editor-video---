@@ -21,7 +21,7 @@ async function api(url, opts = {}) {
 const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return String(m).padStart(2, '0') + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
 
 /* ---------------- state ---------------- */
-const S = { timelineTool: 'select', catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], invitations: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+const S = { timelineTool: 'select', catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], folders: [], invitations: [], activeFolder: 'all', project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
 
 const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', speed:'speed', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
 const WORKSPACE_INFO = {
@@ -69,7 +69,7 @@ async function boot() {
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#userName').textContent = S.me.username; $('#userAvatar').textContent = (S.me.username || 'U').trim().slice(0,1).toUpperCase();
   await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
-  await Promise.all([loadPlugins(), loadProjects(), loadInvitations(), api('/api/catalog').then((c) => { S.catalog = c; })]);
+  await Promise.all([loadPlugins(), loadProjects(), loadFolders(), loadInvitations(), api('/api/catalog').then((c) => { S.catalog = c; })]);
   await document.fonts.load('900 40px Heebo').catch(() => {});
   renderLeft(); renderChips(); renderAll();
   if (!S.chatInit) { S.chatInit = true; say('ai', 'היי ' + S.me.username + '! פתח פרויקט (או העלה סרטון חדש) וכתוב לי מה לערוך. ' + (S.me.ai ? '' : '\n(בשרת הזה עוד לא הוגדר מפתח Claude, לכן אבין רק בקשות פשוטות.)')); }
@@ -112,6 +112,7 @@ function startProjectSync() {
 }
 async function loadPlugins() { S.plugins = await api('/api/plugins'); }
 async function loadProjects() { S.projects = await api('/api/projects'); }
+async function loadFolders() { S.folders = await api('/api/project-folders'); }
 async function loadInvitations() { S.invitations = await api('/api/invitations'); }
 const installed = (id) => S.plugins.some((p) => p.id === id && p.installed);
 
@@ -161,8 +162,13 @@ function panelProjects() {
   const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
   let query = '';
   let sortMode = 'recent';
-  const heading = h('div', { class: 'projects-heading' },
-    h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'ספריית הסרטונים והפרויקטים'), h('p', {}, 'הסרטונים שערכת, הפרויקטים שלך וכל מה ששותף איתך — ממשיכים מכאן.')),
+  const cardsWrap = h('div', { class: 'project-grid', id: 'projectGrid' });
+  const folderRail = h('div', { class: 'project-folder-list' });
+  const heading = h('div', { class: 'projects-heading projects-heading-wide' },
+    h('div', {},
+      h('span', { class: 'auth-kicker' }, 'סביבת העבודה האישית'),
+      h('h3', {}, 'הפרויקטים שלכם'),
+      h('p', {}, 'שלום ' + (S.me && S.me.username ? S.me.username : '') + ' — כל הפרויקטים, הסרטונים והתיקיות במקום אחד.')),
     h('span', { class: 'project-count' }, S.projects.length + ' פרויקטים'));
   const search = h('input', {
     class: 'project-search', type: 'search', placeholder: 'חיפוש לפי שם פרויקט…',
@@ -173,27 +179,103 @@ function panelProjects() {
     class: 'project-sort', 'aria-label': 'מיון פרויקטים',
     onchange: (e) => { sortMode = e.target.value; renderCards(); }
   }, h('option', { value: 'recent' }, 'עודכנו לאחרונה'), h('option', { value: 'name' }, 'שם הפרויקט'));
-  const cardsWrap = h('div', { class: 'project-grid', id: 'projectGrid' });
+  const currentFolderName = () => {
+    if (S.activeFolder === 'all') return 'כל הפרויקטים';
+    if (S.activeFolder === 'uncategorized') return 'ללא תיקייה';
+    const folder = S.folders.find((x) => x.id === S.activeFolder);
+    return folder ? folder.name : 'כל הפרויקטים';
+  };
+  function renderFolders() {
+    const makeFolderButton = (id, name, count, icon) => h('button', {
+      type: 'button',
+      class: 'project-folder-item' + (S.activeFolder === id ? ' active' : ''),
+      onclick: () => { S.activeFolder = id; renderLeft(); }
+    }, h('span', { class: 'project-folder-icon' }, icon), h('span', { class: 'project-folder-name' }, name), h('span', { class: 'project-folder-count' }, String(count)));
+    const owned = S.projects.filter((p) => !p.shared);
+    folderRail.replaceChildren(
+      h('div', { class: 'project-folder-title' }, 'התיקיות שלי'),
+      makeFolderButton('all', 'כל הפרויקטים', S.projects.length, '▦'),
+      makeFolderButton('uncategorized', 'ללא תיקייה', S.projects.filter((p) => !p.folderId).length, '▧'),
+      ...S.folders.map((folder) => makeFolderButton(folder.id, folder.name, owned.filter((p) => p.folderId === folder.id).length, '📁')),
+      h('button', { type: 'button', class: 'project-folder-create', onclick: createProjectFolder }, '+ יצירת תיקייה')
+    );
+  }
+  async function createProjectFolder() {
+    const name = prompt('איך לקרוא לתיקייה החדשה?');
+    if (!name || !name.trim()) return;
+    try {
+      const folder = await api('/api/project-folders', { method: 'POST', body: { name: name.trim() } });
+      await loadFolders();
+      S.activeFolder = folder.id;
+      renderLeft();
+    } catch (e) { alert(e.message || 'לא ניתן ליצור תיקייה'); }
+  }
+  async function manageProjectFolder(folder) {
+    const choice = prompt('תיקייה: ' + folder.name + '\nהקלד שם חדש לשינוי שם, או מחק כדי למחוק את התיקייה (הפרויקטים יועברו ל"ללא תיקייה").');
+    if (!choice) return;
+    if (choice.trim().toLowerCase() === 'מחק') {
+      if (!confirm('למחוק את התיקייה "' + folder.name + '"? הפרויקטים עצמם לא יימחקו.')) return;
+      try {
+        await api('/api/project-folders/' + folder.id, { method: 'DELETE' });
+        if (S.activeFolder === folder.id) S.activeFolder = 'all';
+        await Promise.all([loadFolders(), loadProjects()]);
+        renderLeft();
+      } catch (e) { alert(e.message || 'לא ניתן למחוק תיקייה'); }
+      return;
+    }
+    try {
+      await api('/api/project-folders/' + folder.id, { method: 'PATCH', body: { name: choice.trim() } });
+      await loadFolders(); renderLeft();
+    } catch (e) { alert(e.message || 'לא ניתן לשנות את שם התיקייה'); }
+  }
+  async function moveProjectToFolder(project, folderId) {
+    try {
+      await api('/api/projects/' + project.id, { method: 'PATCH', body: { folderId: folderId || null } });
+      await loadProjects();
+      renderLeft();
+    } catch (e) { alert(e.message || 'לא ניתן להעביר את הפרויקט'); }
+  }
   function renderCards() {
-    const filtered = S.projects.filter((p) => String(p.name || '').toLocaleLowerCase('he').includes(query));
+    const filtered = S.projects.filter((p) => {
+      const matchesQuery = String(p.name || '').toLocaleLowerCase('he').includes(query);
+      const matchesFolder = S.activeFolder === 'all' ||
+        (S.activeFolder === 'uncategorized' ? !p.folderId : p.folderId === S.activeFolder);
+      return matchesQuery && matchesFolder;
+    });
     filtered.sort((a,b) => sortMode === 'name'
       ? String(a.name || '').localeCompare(String(b.name || ''), 'he')
       : (b.updated || 0) - (a.updated || 0));
-    const cards = filtered.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
-      h('div', { class: 'project-card-thumb' }, h('span', {}, p.hasOutput ? '✓' : '▶'), h('small', {}, fmt(p.meta.duration))),
-      h('div', { class: 'project-card-info' },
-        h('b', { dir: 'auto', title: p.name }, p.name),
-        h('small', {}, (p.shared ? 'פרויקט משותף · מאת ' + (p.ownerName || 'יוצר') : 'הפרויקט שלי') + (p.hasOutput ? ' · סרטון מוכן להורדה' : ' · אפשר להמשיך לערוך')),
-        h('small', {}, p.collaboratorCount ? '👥 ' + p.collaboratorCount + ' משתתפים' : (p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור'))),
-      h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
-      ...(p.hasOutput ? [h('a', { class: 'project-download-link', href: '/api/projects/' + p.id + '/output.mp4?download=1', onclick: (e) => e.stopPropagation() }, 'הורדת הסרטון ↓')] : []),
-      ...(!p.shared ? [h('button', { class: 'project-share ghost', title: 'הוספת אנשים לפרויקט', onclick: (e) => { e.stopPropagation(); manageCollaborators(p); } }, '👥 שיתוף')] : []),
-      ...(!p.shared ? [h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')] : [])));
-    cardsWrap.replaceChildren(...(cards.length ? cards : [h('div', { class: 'project-empty' },
-      h('span', {}, filtered.length ? '⌕' : '▧'),
-      h('b', {}, filtered.length ? 'לא נמצאו פרויקטים מתאימים' : 'עדיין אין כאן פרויקטים'),
-      h('p', {}, filtered.length ? 'נסה מילות חיפוש אחרות.' : 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))]));
+    const cards = filtered.map((p) => {
+      const folderSelect = h('select', {
+        class: 'project-card-folder',
+        disabled: !!p.shared,
+        title: p.shared ? 'תיקיות של פרויקטים משותפים מנוהלות אצל בעל הפרויקט' : 'העברה לתיקייה',
+        onclick: (e) => e.stopPropagation(),
+        onchange: (e) => { e.stopPropagation(); moveProjectToFolder(p, e.target.value); }
+      },
+        h('option', { value: '', selected: !p.folderId }, 'ללא תיקייה'),
+        ...S.folders.map((folder) => h('option', { value: folder.id, selected: p.folderId === folder.id }, folder.name)));
+      return h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
+        h('div', { class: 'project-card-thumb' }, h('span', {}, p.hasOutput ? '✓' : '▶'), h('small', {}, fmt(p.meta.duration))),
+        h('div', { class: 'project-card-info' },
+          h('b', { class: 'project-card-name', dir: 'auto', title: p.name }, p.name || 'פרויקט ללא שם'),
+          h('small', {}, (p.shared ? 'פרויקט משותף · מאת ' + (p.ownerName || 'יוצר') : 'הפרויקט שלכם') + (p.hasOutput ? ' · סרטון מוכן להורדה' : ' · אפשר להמשיך לערוך')),
+          h('small', {}, p.collaboratorCount ? '👥 ' + p.collaboratorCount + ' משתתפים' : (p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור'))),
+        ...(!p.shared ? [folderSelect] : []),
+        h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
+        ...(p.hasOutput ? [h('a', { class: 'project-download-link', href: '/api/projects/' + p.id + '/output.mp4?download=1', onclick: (e) => e.stopPropagation() }, 'הורדת הסרטון ↓')] : []),
+        ...(!p.shared ? [h('button', { class: 'project-share ghost', title: 'הוספת אנשים לפרויקט', onclick: (e) => { e.stopPropagation(); manageCollaborators(p); } }, '👥 שיתוף')] : []),
+        ...(!p.shared ? [h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')] : []));
+    });
+    const folderHeading = h('div', { class: 'project-content-heading' },
+      h('div', {}, h('span', { class: 'auth-kicker' }, 'ספריית פרויקטים'), h('h4', {}, currentFolderName())),
+      h('span', { class: 'project-count' }, filtered.length + ' פרויקטים'));
+    cardsWrap.replaceChildren(folderHeading, ...(cards.length ? cards : [h('div', { class: 'project-empty' },
+      h('span', {}, '▧'),
+      h('b', {}, query ? 'לא נמצאו פרויקטים מתאימים' : S.activeFolder === 'all' ? 'עדיין אין כאן פרויקטים' : 'התיקייה עדיין ריקה'),
+      h('p', {}, query ? 'נסה מילות חיפוש אחרות.' : 'העלה סרטון חדש או העבר לכאן פרויקטים קיימים.'))]));
   }
+  renderFolders();
   renderCards();
   const invitationsPanel = S.invitations.length ? h('section', { class: 'project-invitations' },
     h('div', { class: 'project-invitations-heading' }, h('b', {}, 'הזמנות שמחכות לך'), h('span', { class: 'project-count' }, S.invitations.length + ' ממתינות')),
@@ -202,10 +284,17 @@ function panelProjects() {
       h('div', { class: 'invitation-actions' },
         h('button', { class: 'primary', onclick: async (e) => { e.stopPropagation(); await answerInvitation(inv, true); } }, 'אישור והצטרפות'),
         h('button', { class: 'ghost', onclick: async (e) => { e.stopPropagation(); await answerInvitation(inv, false); } }, 'דחייה'))))) : null;
-  return [heading, invitationsPanel, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
+  const folderActions = S.folders.find((x) => x.id === S.activeFolder);
+  const folderTools = folderActions ? h('div', { class: 'project-folder-actions' },
+    h('button', { class: 'ghost', onclick: () => manageProjectFolder(folderActions) }, '⚙ ניהול תיקייה')) : null;
+  const projectToolbar = h('div', { class: 'project-library-toolbar' },
     h('div', { class: 'project-library-tools' }, search, sort),
-    h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
-    h('p', { class: 'muted small' }, 'הפרויקטים הפרטיים שלך והפרויקטים ששותפו איתך מופיעים כאן. רק מוזמנים יכולים לפתוח פרויקט משותף.')];
+    h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'));
+  const projectContent = h('div', { class: 'project-library-main' }, projectToolbar, folderActions ? folderTools : null,
+    h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap);
+  const libraryLayout = h('div', { class: 'project-library-layout' }, projectContent, folderRail);
+  return [heading, invitationsPanel, file, libraryLayout,
+    h('p', { class: 'muted small' }, 'הפרויקטים נשמרים בחשבון שלך, והתיקיות זמינות גם ממחשבים אחרים.')];
 }
 async function answerInvitation(inv, accept) {
   const action = accept ? 'accept' : 'decline';
