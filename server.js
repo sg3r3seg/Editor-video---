@@ -38,15 +38,36 @@ const writeJson = (f, o) => { const t = f + '.tmp'; fs.writeFileSync(t, JSON.str
 const ah = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error(e.message); res.status(500).json({ error: 'שגיאה בשרת' }); });
 
 // every project route goes through here: the project must live inside the logged-in user's own folder
+function locateProject(id, userId) {
+  if (!idOk(id)) return null;
+  const personalDir = projDir({ id: userId }, id);
+  if (fs.existsSync(path.join(personalDir, 'project.json'))) return personalDir;
+  const usersRoot = path.join(auth.DATA, 'users');
+  for (const ownerId of fs.readdirSync(usersRoot)) {
+    if (!idOk(ownerId) || ownerId === userId) continue;
+    const dir = path.join(usersRoot, ownerId, 'projects', id);
+    try {
+      const project = readJson(path.join(dir, 'project.json'));
+      if (Array.isArray(project.collaborators) && project.collaborators.includes(userId)) return dir;
+    } catch {}
+  }
+  return null;
+}
 function ownProject(req, res, next) {
   const id = req.params.id;
-  if (!idOk(id)) return res.status(404).json({ error: 'לא נמצא' });
-  const dir = projDir(req.user, id);
-  if (!fs.existsSync(path.join(dir, 'project.json'))) return res.status(404).json({ error: 'לא נמצא' });
-  req.pdir = dir; req.project = readJson(path.join(dir, 'project.json')); next();
+  const dir = locateProject(id, req.user.id);
+  if (!dir) return res.status(404).json({ error: 'הפרויקט לא נמצא או שאין לך הרשאה אליו' });
+  req.pdir = dir;
+  req.project = readJson(path.join(dir, 'project.json'));
+  req.project.ownerId = req.project.ownerId || path.basename(path.dirname(path.dirname(dir)));
+  req.isProjectOwner = req.project.ownerId === req.user.id;
+  next();
 }
 const savePlan = (req, plan) => { req.project.plan = plan; req.project.updated = Date.now(); writeJson(path.join(req.pdir, 'project.json'), req.project); };
-const pub = (p) => ({ id: p.id, name: p.name, meta: { duration: p.meta.duration, width: p.meta.width, height: p.meta.height }, updated: p.updated });
+const pub = (p, ownerId, ownerName, shared = false) => {
+  const dir = path.join(auth.DATA, 'users', ownerId, 'projects', p.id);
+  return { id: p.id, name: p.name, meta: { duration: p.meta.duration, width: p.meta.width, height: p.meta.height }, updated: p.updated, ownerId, ownerName, shared, collaboratorCount: (p.collaborators || []).length, hasOutput: fs.existsSync(path.join(dir, 'output.mp4')) };
+};
 
 // ---- simple rate limit for login/register
 const hits = new Map();
@@ -97,8 +118,22 @@ const findLogoFile = (dir, id) => {
   return null;
 };
 app.get('/api/projects', auth.requireUser, (req, res) => {
-  const dir = userDir(req.user); fs.mkdirSync(dir, { recursive: true });
-  const list = fs.readdirSync(dir).filter(idOk).map((id) => { try { return pub(readJson(path.join(dir, id, 'project.json'))); } catch { return null; } }).filter(Boolean);
+  const usersRoot = path.join(auth.DATA, 'users');
+  const list = [];
+  for (const ownerId of fs.readdirSync(usersRoot)) {
+    if (!idOk(ownerId)) continue;
+    const dir = path.join(usersRoot, ownerId, 'projects');
+    if (!fs.existsSync(dir)) continue;
+    for (const id of fs.readdirSync(dir).filter(idOk)) {
+      try {
+        const project = readJson(path.join(dir, id, 'project.json'));
+        const shared = ownerId !== req.user.id && Array.isArray(project.collaborators) && project.collaborators.includes(req.user.id);
+        if (ownerId !== req.user.id && !shared) continue;
+        const owner = auth.findUserById(ownerId);
+        list.push(pub(project, ownerId, owner ? owner.username : 'יוצר', shared));
+      } catch {}
+    }
+  }
   res.json(list.sort((a, b) => b.updated - a.updated));
 });
 
@@ -117,16 +152,46 @@ app.post('/api/projects', auth.requireUser, upload.single('video'), ah(async (re
   try { meta.peaks = meta.hasAudio ? await media.peaks(src, meta.duration) : []; } catch { meta.peaks = []; }
   try { await media.strip(src, meta.duration, path.join(dir, 'strip.jpg')); meta.strip = true; } catch { meta.strip = false; }
   const name = String(req.body.name || f.originalname || 'פרויקט').replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) || 'פרויקט';
-  const project = { id, name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
+  const project = { id, ownerId: req.user.id, collaborators: [], name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
   writeJson(path.join(dir, 'project.json'), project);
   res.json(project);
 }));
 
-app.get('/api/projects/:id', auth.requireUser, ownProject, (req, res) => res.json(req.project));
-app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => { fs.rmSync(req.pdir, { recursive: true, force: true }); res.json({ ok: true }); });
+app.get('/api/projects/:id', auth.requireUser, ownProject, (req, res) => res.json({ ...req.project, shared: !req.isProjectOwner }));
+app.get('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, res) => {
+  const collaborators = (req.project.collaborators || []).map((id) => {
+    const user = auth.findUserById(id);
+    return user ? { username: user.username } : null;
+  }).filter(Boolean);
+  res.json({ owner: req.isProjectOwner, collaborators });
+});
+app.post('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, res) => {
+  if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להזמין אנשים' });
+  const username = String(req.body.username || '').trim();
+  const invited = auth.findUserByUsername(username);
+  if (!invited) return res.status(404).json({ error: 'לא נמצא חשבון כזה. האדם צריך להירשם ל־CLIPS STUDIO קודם.' });
+  if (invited.id === req.user.id) return res.status(400).json({ error: 'אי אפשר להזמין את עצמך' });
+  req.project.collaborators = [...new Set([...(req.project.collaborators || []), invited.id])];
+  req.project.updated = Date.now();
+  writeJson(path.join(req.pdir, 'project.json'), req.project);
+  res.json({ ok: true, username: invited.username });
+});
+app.delete('/api/projects/:id/collaborators/:username', auth.requireUser, ownProject, (req, res) => {
+  if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להסיר משתתפים' });
+  const invited = auth.findUserByUsername(req.params.username);
+  if (!invited) return res.status(404).json({ error: 'המשתמש לא נמצא' });
+  req.project.collaborators = (req.project.collaborators || []).filter((id) => id !== invited.id);
+  writeJson(path.join(req.pdir, 'project.json'), req.project);
+  res.json({ ok: true });
+});
+app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
+  if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול למחוק אותו' });
+  fs.rmSync(req.pdir, { recursive: true, force: true });
+  res.json({ ok: true });
+});
 app.patch('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
   req.project.name = String(req.body.name || req.project.name).replace(/[\u0000-\u001f<>]/g, '').slice(0, 60); req.project.updated = Date.now();
-  writeJson(path.join(req.pdir, 'project.json'), req.project); res.json(pub(req.project));
+  writeJson(path.join(req.pdir, 'project.json'), req.project); res.json(pub(req.project, req.project.ownerId, req.user.username, !req.isProjectOwner));
 });
 app.post('/api/projects/:id/assets/logo', auth.requireUser, ownProject, (req, res, next) => {
   if (!req.user.plugins.includes('motion-clips')) return res.status(403).json({ error: 'צריך להתקין את Motion Clips כדי להעלות לוגו' });
