@@ -59,7 +59,7 @@ function ownProject(req, res, next) {
   if (!dir) return res.status(404).json({ error: 'הפרויקט לא נמצא או שאין לך הרשאה אליו' });
   req.pdir = dir;
   req.project = readJson(path.join(dir, 'project.json'));
-  req.project.ownerId = req.project.ownerId || path.basename(path.dirname(path.dirname(dir)));
+  req.project.ownerId = path.basename(path.dirname(path.dirname(dir)));
   req.isProjectOwner = req.project.ownerId === req.user.id;
   next();
 }
@@ -174,6 +174,7 @@ app.post('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, 
   req.project.collaborators = [...new Set([...(req.project.collaborators || []), invited.id])];
   req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project);
+  if ((req.project.collaborators || []).length > 20) return res.status(400).json({ error: 'אפשר לצרף עד 20 משתתפים לפרויקט' });
   res.json({ ok: true, username: invited.username });
 });
 app.delete('/api/projects/:id/collaborators/:username', auth.requireUser, ownProject, (req, res) => {
@@ -191,7 +192,9 @@ app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
 });
 app.patch('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
   req.project.name = String(req.body.name || req.project.name).replace(/[\u0000-\u001f<>]/g, '').slice(0, 60); req.project.updated = Date.now();
-  writeJson(path.join(req.pdir, 'project.json'), req.project); res.json(pub(req.project, req.project.ownerId, req.user.username, !req.isProjectOwner));
+  writeJson(path.join(req.pdir, 'project.json'), req.project);
+  const owner = auth.findUserById(req.project.ownerId);
+  res.json(pub(req.project, req.project.ownerId, owner ? owner.username : 'יוצר', !req.isProjectOwner));
 });
 app.post('/api/projects/:id/assets/logo', auth.requireUser, ownProject, (req, res, next) => {
   if (!req.user.plugins.includes('motion-clips')) return res.status(403).json({ error: 'צריך להתקין את Motion Clips כדי להעלות לוגו' });
