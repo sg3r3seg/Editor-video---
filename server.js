@@ -352,6 +352,26 @@ app.post('/api/projects/:id/srt', auth.requireUser, ownProject, (req, res) => {
   const plan = sanitizePlan({ ...req.project.plan, captions: caps, subtitles: { ...req.project.plan.subtitles, enabled: true } }, ctxOf(req)); savePlan(req, plan); res.json({ plan });
 });
 
+// ---- export history: keep the latest finished MP4 files with each project
+function readExportHistory(projectDir) {
+  try {
+    const items = readJson(path.join(projectDir, 'exports', 'index.json'));
+    return Array.isArray(items) ? items : [];
+  } catch { return []; }
+}
+app.get('/api/projects/:id/exports', auth.requireUser, ownProject, (req, res) => {
+  res.json(readExportHistory(req.pdir).map(({ id, created, duration, width, height, size }) => ({ id, created, duration, width, height, size })));
+});
+app.get('/api/projects/:id/exports/:exportId.mp4', auth.requireUser, ownProject, (req, res) => {
+  const id = req.params.exportId;
+  if (!/^[a-f0-9]{16}$/.test(id)) return res.status(404).json({ error: 'הייצוא לא נמצא' });
+  const item = readExportHistory(req.pdir).find((x) => x.id === id);
+  if (!item) return res.status(404).json({ error: 'הייצוא לא נמצא' });
+  const file = path.join(req.pdir, 'exports', id + '.mp4');
+  if (!fs.existsSync(file)) return res.status(404).json({ error: 'קובץ הייצוא לא נמצא' });
+  res.download(file, `clip-${req.project.id.slice(0, 6)}-${id.slice(0, 6)}.mp4`);
+});
+
 // ---- render jobs (kept in memory, files on the user's disk)
 const jobs = new Map();
 app.post('/api/projects/:id/render', auth.requireUser, ownProject, ah(async (req, res) => {
@@ -363,7 +383,19 @@ app.post('/api/projects/:id/render', auth.requireUser, ownProject, ah(async (req
   const jid = crypto.randomBytes(8).toString('hex'); const job = { uid: req.user.id, pid: req.project.id, status: 'running', pct: 0 }; jobs.set(jid, job);
   const out = path.join(req.pdir, 'output.mp4'); const tmpOut = path.join(req.pdir, 'output.tmp.mp4');
   render({ src: path.join(req.pdir, 'source' + req.project.ext), meta: req.project.meta, plan, assetDir: path.join(req.pdir, 'assets'), workDir: path.join(req.pdir, 'work'), outFile: tmpOut, onPct: (p) => { job.pct = p; } })
-    .then((r) => { fs.renameSync(tmpOut, out); Object.assign(job, { status: 'done', pct: 100, ...r }); })
+    .then((r) => {
+      const exportId = crypto.randomBytes(8).toString('hex');
+      const exportDir = path.join(req.pdir, 'exports');
+      fs.mkdirSync(exportDir, { recursive: true });
+      const archiveFile = path.join(exportDir, exportId + '.mp4');
+      fs.copyFileSync(tmpOut, archiveFile);
+      const entry = { id: exportId, created: Date.now(), duration: r.duration, width: r.width, height: r.height, size: fs.statSync(archiveFile).size };
+      const history = [entry, ...readExportHistory(req.pdir)];
+      for (const old of history.slice(25)) fs.rmSync(path.join(exportDir, old.id + '.mp4'), { force: true });
+      writeJson(path.join(exportDir, 'index.json'), history.slice(0, 25));
+      fs.renameSync(tmpOut, out);
+      Object.assign(job, { status: 'done', pct: 100, exportId, ...r });
+    })
     .catch((e) => { console.error('render', e.message); fs.rmSync(tmpOut, { force: true }); Object.assign(job, { status: 'error', error: 'הייצוא נכשל' }); });
   res.json({ job: jid });
 }));
