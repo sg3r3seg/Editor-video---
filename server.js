@@ -102,12 +102,34 @@ setInterval(() => hits.clear(), 3600e3).unref();
 
 // ---- auth
 app.post('/api/register', limit(10, 3600e3), (req, res) => {
-  try { const u = auth.register(req.body.username, req.body.password); auth.setCookie(res, u.id); res.json({ username: u.username, plugins: u.plugins }); }
-  catch (e) { res.status(400).json({ error: e.message }); }
+  try {
+    const u = auth.register(req.body.username, req.body.password);
+    auth.setCookie(res, u.id);
+    res.json({ username: u.username, plugins: u.plugins });
+  } catch (e) {
+    const storageFailure = e.code === 'AUTH_STORAGE_UNAVAILABLE' || ['EACCES', 'EROFS', 'ENOSPC', 'EIO'].includes(e.code);
+    console.error('Registration failed:', e.message);
+    res.status(storageFailure ? 503 : 400).json({
+      error: storageFailure
+        ? 'אחסון החשבונות אינו זמין כרגע. החשבונות הקיימים נשמרו; נסה שוב מאוחר יותר.'
+        : e.message
+    });
+  }
 });
 app.post('/api/login', limit(15, 15 * 60e3), (req, res) => {
-  try { const u = auth.login(req.body.username, req.body.password); auth.setCookie(res, u.id); res.json({ username: u.username, plugins: u.plugins }); }
-  catch (e) { res.status(401).json({ error: e.message }); }
+  try {
+    const u = auth.login(req.body.username, req.body.password);
+    auth.setCookie(res, u.id);
+    res.json({ username: u.username, plugins: u.plugins });
+  } catch (e) {
+    const storageFailure = e.code === 'AUTH_STORAGE_UNAVAILABLE' || ['EACCES', 'EROFS', 'ENOSPC', 'EIO'].includes(e.code);
+    console.error('Login failed:', e.message);
+    res.status(storageFailure ? 503 : 401).json({
+      error: storageFailure
+        ? 'אחסון החשבונות אינו זמין כרגע. החשבונות לא אופסו; נסה שוב מאוחר יותר.'
+        : 'שם משתמש או סיסמה שגויים'
+    });
+  }
 });
 app.post('/api/logout', (req, res) => { auth.clearCookie(res); res.json({ ok: true }); });
 app.get('/api/me', auth.requireUser, (req, res) => res.json({ username: req.user.username, plugins: req.user.plugins, ai: !!process.env.ANTHROPIC_API_KEY, stt: sttConfigured() }));
