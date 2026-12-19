@@ -63,6 +63,26 @@ function ownProject(req, res, next) {
   req.isProjectOwner = req.project.ownerId === req.user.id;
   next();
 }
+function pendingInvitationProject(req, res, next) {
+  const id = req.params.id;
+  if (!idOk(id)) return res.status(404).json({ error: 'ההזמנה לא נמצאה' });
+  const usersRoot = path.join(auth.DATA, 'users');
+  for (const ownerId of fs.readdirSync(usersRoot)) {
+    if (!idOk(ownerId)) continue;
+    const dir = path.join(usersRoot, ownerId, 'projects', id);
+    try {
+      const project = readJson(path.join(dir, 'project.json'));
+      const pending = (project.pendingInvitations || []).some((x) => x.userId === req.user.id);
+      if (!pending) continue;
+      req.pdir = dir;
+      req.project = project;
+      req.project.ownerId = ownerId;
+      req.isProjectOwner = false;
+      return next();
+    } catch {}
+  }
+  return res.status(404).json({ error: 'ההזמנה לא נמצאה או שכבר טופלה' });
+}
 const savePlan = (req, plan) => { req.project.plan = plan; req.project.updated = Date.now(); writeJson(path.join(req.pdir, 'project.json'), req.project); };
 const pub = (p, ownerId, ownerName, shared = false) => {
   const dir = path.join(auth.DATA, 'users', ownerId, 'projects', p.id);
@@ -91,6 +111,26 @@ app.post('/api/login', limit(15, 15 * 60e3), (req, res) => {
 });
 app.post('/api/logout', (req, res) => { auth.clearCookie(res); res.json({ ok: true }); });
 app.get('/api/me', auth.requireUser, (req, res) => res.json({ username: req.user.username, plugins: req.user.plugins, ai: !!process.env.ANTHROPIC_API_KEY, stt: sttConfigured() }));
+
+app.get('/api/invitations', auth.requireUser, (req, res) => {
+  const usersRoot = path.join(auth.DATA, 'users');
+  const invitations = [];
+  for (const ownerId of fs.readdirSync(usersRoot)) {
+    if (!idOk(ownerId)) continue;
+    const dir = path.join(usersRoot, ownerId, 'projects');
+    if (!fs.existsSync(dir)) continue;
+    for (const id of fs.readdirSync(dir).filter(idOk)) {
+      try {
+        const project = readJson(path.join(dir, id, 'project.json'));
+        const invitation = (project.pendingInvitations || []).find((x) => x.userId === req.user.id);
+        if (!invitation) continue;
+        const owner = auth.findUserById(ownerId);
+        invitations.push({ projectId: id, projectName: project.name, ownerName: owner ? owner.username : 'יוצר', created: invitation.created });
+      } catch {}
+    }
+  }
+  res.json(invitations.sort((a, b) => b.created - a.created));
+});
 
 // ---- plugins (installed per user)
 app.get('/api/plugins', auth.requireUser, (req, res) => res.json(PLUGINS.map((p) => ({ ...p, installed: req.user.plugins.includes(p.id) }))));
@@ -152,18 +192,25 @@ app.post('/api/projects', auth.requireUser, upload.single('video'), ah(async (re
   try { meta.peaks = meta.hasAudio ? await media.peaks(src, meta.duration) : []; } catch { meta.peaks = []; }
   try { await media.strip(src, meta.duration, path.join(dir, 'strip.jpg')); meta.strip = true; } catch { meta.strip = false; }
   const name = String(req.body.name || f.originalname || 'פרויקט').replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) || 'פרויקט';
-  const project = { id, ownerId: req.user.id, collaborators: [], name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
+  const project = { id, ownerId: req.user.id, collaborators: [], pendingInvitations: [], name, ext, meta, plan: defaultPlan(), created: Date.now(), updated: Date.now() };
   writeJson(path.join(dir, 'project.json'), project);
   res.json(project);
 }));
 
-app.get('/api/projects/:id', auth.requireUser, ownProject, (req, res) => res.json({ ...req.project, shared: !req.isProjectOwner }));
+app.get('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
+  const { pendingInvitations, ...visible } = req.project;
+  res.json({ ...visible, shared: !req.isProjectOwner });
+});
 app.get('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, res) => {
   const collaborators = (req.project.collaborators || []).map((id) => {
     const user = auth.findUserById(id);
     return user ? { username: user.username } : null;
   }).filter(Boolean);
-  res.json({ owner: req.isProjectOwner, collaborators });
+  const pending = (req.project.pendingInvitations || []).map((item) => {
+    const user = auth.findUserById(item.userId);
+    return user ? { username: user.username, created: item.created } : null;
+  }).filter(Boolean);
+  res.json({ owner: req.isProjectOwner, collaborators, pending });
 });
 app.post('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, res) => {
   if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להזמין אנשים' });
@@ -172,17 +219,35 @@ app.post('/api/projects/:id/collaborators', auth.requireUser, ownProject, (req, 
   if (!invited) return res.status(404).json({ error: 'לא נמצא חשבון כזה. האדם צריך להירשם ל־CLIPS STUDIO קודם.' });
   if (invited.id === req.user.id) return res.status(400).json({ error: 'אי אפשר להזמין את עצמך' });
   const current = req.project.collaborators || [];
-  if (!current.includes(invited.id) && current.length >= 20) return res.status(400).json({ error: 'אפשר לצרף עד 20 משתתפים לפרויקט' });
-  req.project.collaborators = [...new Set([...current, invited.id])];
+  const pending = req.project.pendingInvitations || [];
+  if (current.includes(invited.id)) return res.status(409).json({ error: 'המשתמש כבר משתתף בפרויקט' });
+  if (pending.some((x) => x.userId === invited.id)) return res.status(409).json({ error: 'כבר נשלחה למשתמש הזה הזמנה שממתינה לאישור' });
+  if (current.length + pending.length >= 20) return res.status(400).json({ error: 'אפשר להזמין עד 20 משתתפים לפרויקט' });
+  req.project.pendingInvitations = [...pending, { userId: invited.id, username: invited.username, created: Date.now() }];
   req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project);
-  res.json({ ok: true, username: invited.username });
+  res.status(202).json({ ok: true, username: invited.username, pending: true });
 });
 app.delete('/api/projects/:id/collaborators/:username', auth.requireUser, ownProject, (req, res) => {
   if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להסיר משתתפים' });
   const invited = auth.findUserByUsername(req.params.username);
   if (!invited) return res.status(404).json({ error: 'המשתמש לא נמצא' });
   req.project.collaborators = (req.project.collaborators || []).filter((id) => id !== invited.id);
+  req.project.pendingInvitations = (req.project.pendingInvitations || []).filter((x) => x.userId !== invited.id);
+  req.project.updated = Date.now();
+  writeJson(path.join(req.pdir, 'project.json'), req.project);
+  res.json({ ok: true });
+});
+app.post('/api/projects/:id/invitations/accept', auth.requireUser, pendingInvitationProject, (req, res) => {
+  req.project.pendingInvitations = (req.project.pendingInvitations || []).filter((x) => x.userId !== req.user.id);
+  req.project.collaborators = [...new Set([...(req.project.collaborators || []), req.user.id])];
+  req.project.updated = Date.now();
+  writeJson(path.join(req.pdir, 'project.json'), req.project);
+  res.json({ ok: true, projectId: req.project.id });
+});
+app.post('/api/projects/:id/invitations/decline', auth.requireUser, pendingInvitationProject, (req, res) => {
+  req.project.pendingInvitations = (req.project.pendingInvitations || []).filter((x) => x.userId !== req.user.id);
+  req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project);
   res.json({ ok: true });
 });
