@@ -251,6 +251,7 @@ app.get('/api/catalog', auth.requireUser, (req, res) => res.json({ fx: fxlib.get
 
 // ---- public homepage and editor entry points
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'home.html')));
+app.get('/downloads', (req, res) => res.sendFile(path.join(__dirname, 'public', 'downloads.html')));
 app.get('/editor', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.get('/editor/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
