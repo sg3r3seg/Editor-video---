@@ -328,6 +328,12 @@ app.post('/api/projects/:id/plan', auth.requireUser, ownProject, limit(60, 3600e
   await fillSilence(req, plan);
   try { const st = await ensureCaptions(req, plan); if (st === 'no-key') notes.push('כדי לתמלל אוטומטית צריך מפתח תמלול בשרת. אפשר לייבא קובץ SRT בלשונית כתוביות-קליפס.'); if (st === 'no-audio') notes.push('בסרטון אין אודיו לתמלול.'); }
   catch (e) { console.error('stt', e.message); notes.push('התמלול נכשל. אפשר לייבא SRT.'); }
+  const latestProject = readJson(path.join(req.pdir, 'project.json'));
+  if (req.body.expectedUpdated != null && Number(req.body.expectedUpdated) !== Number(latestProject.updated)) {
+    return res.status(409).json({ error: 'הפרויקט השתנה על ידי משתתף אחר בזמן עיבוד ההוראה. טען את העדכון החדש ונסה שוב.' });
+  }
+  req.project = latestProject;
+  req.project.ownerId = path.basename(path.dirname(path.dirname(req.pdir)));
   savePlan(req, plan);
   res.json({ plan, reply: r.reply, notes, usedAI, updated: req.project.updated });
 }));
@@ -350,7 +356,8 @@ app.post('/api/projects/:id/srt', auth.requireUser, ownProject, (req, res) => {
 const jobs = new Map();
 app.post('/api/projects/:id/render', auth.requireUser, ownProject, ah(async (req, res) => {
   const busy = [...jobs.values()].filter((j) => j.status === 'running');
-  if (busy.some((j) => j.uid === req.user.id)) return res.status(409).json({ error: 'כבר רץ ייצוא אחד' });
+  if (busy.some((j) => j.pid === req.project.id)) return res.status(409).json({ error: 'כבר מתבצע ייצוא לפרויקט הזה' });
+  if (busy.some((j) => j.uid === req.user.id)) return res.status(409).json({ error: 'כבר רץ ייצוא אחד בחשבון שלך' });
   if (busy.length >= (+process.env.MAX_PARALLEL_RENDERS || 2)) return res.status(503).json({ error: 'השרת עסוק, נסה שוב עוד רגע' });
   const plan = sanitizePlan(req.body.plan || req.project.plan, ctxOf(req)); await fillSilence(req, plan); savePlan(req, plan);
   const jid = crypto.randomBytes(8).toString('hex'); const job = { uid: req.user.id, pid: req.project.id, status: 'running', pct: 0 }; jobs.set(jid, job);
