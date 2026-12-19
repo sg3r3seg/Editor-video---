@@ -331,6 +331,7 @@ async function manageCollaborators(p) {
 function newProject(f) {
   const st = $('#upStatus'); const fd = new FormData(); fd.append('video', f); fd.append('name', f.name);
   if (S.activeFolder && S.activeFolder !== 'all' && S.activeFolder !== 'uncategorized') fd.append('folderId', S.activeFolder);
+  if (S.activeFolder && S.activeFolder !== 'all' && S.activeFolder !== 'uncategorized') fd.append('folderId', S.activeFolder);
   const x = new XMLHttpRequest(); x.open('POST', '/api/projects'); x.upload.onprogress = (e) => { if (st) st.textContent = 'מעלה… ' + Math.round((e.loaded / e.total) * 100) + '%'; };
   x.onload = async () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) { await loadProjects(); await openProject(j.id); } else if (st) st.textContent = j.error || 'ההעלאה נכשלה'; };
   x.onerror = () => { if (st) st.textContent = 'ההעלאה נכשלה'; }; if (st) st.textContent = 'מעלה…'; x.send(fd);
