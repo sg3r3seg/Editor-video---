@@ -78,6 +78,13 @@ async function boot() {
 let projectSyncTimer = null;
 function startProjectSync() {
   if (projectSyncTimer) return;
+  setInterval(async () => {
+    try {
+      const before = JSON.stringify(S.invitations);
+      await loadInvitations();
+      if (before !== JSON.stringify(S.invitations) && S.tab === 'projects' && !S.project) renderLeft();
+    } catch (e) { /* Retry on the next inbox refresh. */ }
+  }, 15000);
   projectSyncTimer = setInterval(async () => {
     if (!S.project || document.hidden) return;
     const projectId = S.project.id;
@@ -85,7 +92,7 @@ function startProjectSync() {
       const remote = await api('/api/projects/' + projectId);
       if (!S.project || S.project.id !== projectId) return;
       const remoteUpdated = Number(remote.updated) || 0;
-      if (remoteUpdated > (Number(S.project.updated) || 0)) {
+      if (remoteUpdated > (Number(S.project.updated) || 0) && Date.now() - (S.lastLocalEdit || 0) > 1500) {
         const localPlan = JSON.stringify(S.plan);
         const remotePlan = JSON.stringify(remote.plan);
         S.project.updated = remoteUpdated;
@@ -112,6 +119,7 @@ const installed = (id) => S.plugins.some((p) => p.id === id && p.installed);
 function snapshot() { S.undo.push(JSON.stringify(S.plan)); if (S.undo.length > 60) S.undo.shift(); $('#undoBtn').disabled = false; }
 let saveT;
 function persist() {
+  S.lastLocalEdit = Date.now();
   clearTimeout(saveT);
   saveT = setTimeout(async () => {
     if (!S.project) return;
