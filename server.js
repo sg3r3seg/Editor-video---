@@ -10,6 +10,7 @@ const { planWithClaude, planHeuristic } = require('./lib/planner');
 const { transcribe, configured: sttConfigured, parseSrt } = require('./lib/transcribe');
 const { render, renderGreenScreen, ensureFonts } = require('./lib/render');
 const fxlib = require('./lib/fxlib');
+const { listPlans, getPlan, canAccessPlugin, requiredPlanForPlugin } = require('./lib/subscriptions');
 
 const app = express();
 app.disable('x-powered-by');
@@ -69,14 +70,55 @@ app.post('/api/login', limit(15, 15 * 60e3), (req, res) => {
   catch (e) { res.status(401).json({ error: e.message }); }
 });
 app.post('/api/logout', (req, res) => { auth.clearCookie(res); res.json({ ok: true }); });
-app.get('/api/me', auth.requireUser, (req, res) => res.json({ username: req.user.username, plugins: req.user.plugins, ai: !!process.env.ANTHROPIC_API_KEY, stt: sttConfigured() }));
+app.get('/api/me', auth.requireUser, (req, res) => res.json({ username: req.user.username, plugins: req.user.plugins, subscription: req.user.subscription || { status: 'free', planId: null }, ai: !!process.env.ANTHROPIC_API_KEY, stt: sttConfigured() }));
+
+// ---- subscription plans (payment provider is intentionally not connected yet)
+app.get('/api/subscription/plans', (req, res) => res.json(listPlans()));
+app.post('/api/subscription/select', auth.requireUser, (req, res) => {
+  const plan = getPlan(req.body && req.body.planId);
+  if (!plan) return res.status(400).json({ error: 'מסלול המנוי לא קיים' });
+  const current = req.user.subscription || { status: 'free', planId: null };
+  if (current.status === 'active' && current.planId === plan.id) {
+    return res.json({ ok: true, status: 'active', planId: plan.id, message: 'זה המסלול הפעיל בחשבון שלך.' });
+  }
+  auth.updateUser(req.user.id, (u) => {
+    u.subscription = {
+      ...current,
+      pendingPlanId: plan.id,
+      pendingAt: Date.now(),
+      status: current.status === 'active' ? 'active' : 'pending_payment'
+    };
+  });
+  res.json({
+    ok: true,
+    status: current.status === 'active' ? 'active' : 'pending_payment',
+    planId: plan.id,
+    pendingPlanId: plan.id,
+    checkoutReady: false,
+    message: 'הבחירה נשמרה. המנוי יופעל רק לאחר חיבור ואישור של ספק התשלום.'
+  });
+});
 
 // ---- plugins (installed per user)
-app.get('/api/plugins', auth.requireUser, (req, res) => res.json(PLUGINS.map((p) => ({ ...p, installed: req.user.plugins.includes(p.id) }))));
+app.get('/api/plugins', auth.requireUser, (req, res) => {
+  const sub = req.user.subscription || {};
+  res.json(PLUGINS.map((p) => {
+    const requiredPlan = p.minPlan || requiredPlanForPlugin(p.id);
+    const canInstall = !requiredPlan || (sub.status === 'active' && canAccessPlugin(sub.planId, p.id));
+    return { ...p, installed: req.user.plugins.includes(p.id), requiredPlan, canInstall };
+  }));
+});
 app.post('/api/plugins/:pid/:action', auth.requireUser, (req, res) => {
   const p = PLUGINS.find((x) => x.id === req.params.pid); if (!p) return res.status(404).json({ error: 'פלאגין לא קיים' });
   const on = req.params.action === 'install';
   if (!on && req.params.action !== 'uninstall') return res.status(400).json({ error: 'bad action' });
+  if (on) {
+    const requiredPlan = p.minPlan || requiredPlanForPlugin(p.id);
+    const sub = req.user.subscription || {};
+    if (requiredPlan && (sub.status !== 'active' || !canAccessPlugin(sub.planId, p.id))) {
+      return res.status(403).json({ error: `הפלאגין הזה כלול במסלול ${requiredPlan.toUpperCase()} ומעלה. יש לבחור מנוי ולהשלים תשלום.`, requiredPlan, plansUrl: '/plans' });
+    }
+  }
   const u = auth.updateUser(req.user.id, (x) => { x.plugins = on ? [...new Set([...x.plugins, p.id])] : x.plugins.filter((i) => i !== p.id); });
   res.json({ plugins: u.plugins });
 });
@@ -253,6 +295,7 @@ app.get('/api/catalog', auth.requireUser, (req, res) => res.json({ fx: fxlib.get
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'home.html')));
 app.get('/editor', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.get('/editor/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/plans', (req, res) => res.sendFile(path.join(__dirname, 'public', 'plans.html')));
 
 // ---- static
 app.use('/fx', express.static(path.join(__dirname, 'fx'), { index: false }));
