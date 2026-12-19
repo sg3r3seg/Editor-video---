@@ -25,6 +25,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '2mb' }));
+app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
 // ---- plugins registry
 const PLUGINS = fs.readdirSync(path.join(__dirname, 'plugins')).map((d) => JSON.parse(fs.readFileSync(path.join(__dirname, 'plugins', d, 'manifest.json'), 'utf8')));
@@ -69,6 +70,25 @@ app.post('/api/login', limit(15, 15 * 60e3), (req, res) => {
   catch (e) { res.status(401).json({ error: e.message }); }
 });
 app.post('/api/logout', (req, res) => { auth.clearCookie(res); res.json({ ok: true }); });
+// ---- Google sign-in (needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET in Render env)
+const googleRedirect = (req) => process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}/auth/google/callback`;
+app.get('/auth/google', (req, res) => {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return res.redirect('/editor?auth=google-not-configured');
+  const state = crypto.randomBytes(16).toString('hex');
+  res.setHeader('Set-Cookie', `cs_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
+  const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: googleRedirect(req), response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' });
+  res.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+});
+app.get('/auth/google/callback', ah(async (req, res) => {
+  const state = (req.headers.cookie || '').split(';').map((s) => s.trim()).find((s) => s.startsWith('cs_oauth_state='))?.slice(15);
+  if (!req.query.code || !state || state !== req.query.state) return res.redirect('/editor?auth=google-failed');
+  const tok = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: req.query.code, client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: googleRedirect(req), grant_type: 'authorization_code' }) }).then((r) => r.json());
+  if (!tok.access_token) return res.redirect('/editor?auth=google-failed');
+  const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tok.access_token } }).then((r) => r.json());
+  if (!info.sub || info.email_verified === false) return res.redirect('/editor?auth=google-failed');
+  const u = auth.googleUser({ sub: info.sub, email: info.email, name: info.name });
+  auth.setCookie(res, u.id); res.redirect('/editor');
+}));
 app.get('/api/me', auth.requireUser, (req, res) => res.json({ username: req.user.username, plugins: req.user.plugins, ai: !!process.env.ANTHROPIC_API_KEY, stt: sttConfigured() }));
 
 // ---- plugins (installed per user)
@@ -173,8 +193,10 @@ async function ensureCaptions(req, plan) {
   if (!sttConfigured()) return 'no-key';
   if (!req.project.meta.hasAudio) return 'no-audio';
   const audio = path.join(req.pdir, 'audio.mp3');
-  await media.extractAudio(path.join(req.pdir, 'source' + req.project.ext), audio);
-  plan.captions = (await transcribe(audio)).map((c) => ({ ...c })); fs.rmSync(audio, { force: true });
+  try {
+    await media.extractAudio(path.join(req.pdir, 'source' + req.project.ext), audio);
+    plan.captions = (await transcribe(audio)).map((c) => ({ ...c }));
+  } finally { fs.rmSync(audio, { force: true }); }
   return 'ok';
 }
 
@@ -211,13 +233,14 @@ const jobs = new Map();
 app.post('/api/projects/:id/render', auth.requireUser, ownProject, ah(async (req, res) => {
   const busy = [...jobs.values()].filter((j) => j.status === 'running');
   if (busy.some((j) => j.uid === req.user.id)) return res.status(409).json({ error: 'כבר רץ ייצוא אחד' });
-  if (busy.length >= (+process.env.MAX_PARALLEL_RENDERS || 2)) return res.status(503).json({ error: 'השרת עסוק, נסה שוב עוד רגע' });
+  if (busy.length >= (+process.env.MAX_PARALLEL_RENDERS || 1)) return res.status(503).json({ error: 'השרת עסוק, נסה שוב עוד רגע' });
   const plan = sanitizePlan(req.body.plan || req.project.plan, ctxOf(req)); await fillSilence(req, plan); savePlan(req, plan);
   const jid = crypto.randomBytes(8).toString('hex'); const job = { uid: req.user.id, pid: req.project.id, status: 'running', pct: 0 }; jobs.set(jid, job);
   const out = path.join(req.pdir, 'output.mp4'); const tmpOut = path.join(req.pdir, 'output.tmp.mp4');
   render({ src: path.join(req.pdir, 'source' + req.project.ext), meta: req.project.meta, plan, assetDir: path.join(req.pdir, 'assets'), workDir: path.join(req.pdir, 'work'), outFile: tmpOut, onPct: (p) => { job.pct = p; } })
     .then((r) => { fs.renameSync(tmpOut, out); Object.assign(job, { status: 'done', pct: 100, ...r }); })
-    .catch((e) => { console.error('render', e.message); fs.rmSync(tmpOut, { force: true }); Object.assign(job, { status: 'error', error: 'הייצוא נכשל' }); });
+    .catch((e) => { console.error('render', e.message); fs.rmSync(tmpOut, { force: true }); fs.rmSync(path.join(req.pdir, 'work'), { recursive: true, force: true }); Object.assign(job, { status: 'error', error: 'הייצוא נכשל' }); })
+    .finally(() => setTimeout(() => jobs.delete(jid), 3600e3).unref());
   res.json({ job: jid });
 }));
 app.get('/api/projects/:id/jobs/:jid', auth.requireUser, ownProject, (req, res) => {
@@ -227,6 +250,7 @@ app.get('/api/projects/:id/jobs/:jid', auth.requireUser, ownProject, (req, res) 
 app.get('/api/projects/:id/overlays/:overlayId/greenscreen.mp4', auth.requireUser, ownProject, ah(async (req, res) => {
   if (!req.user.plugins.includes('motion-clips')) return res.status(403).json({ error: 'צריך להתקין את Motion Clips' });
   if (!/^[a-f0-9]{8}$/.test(req.params.overlayId || '')) return res.status(404).json({ error: 'האנימציה לא נמצאה' });
+  if ([...jobs.values()].some((j) => j.status === 'running')) return res.status(503).json({ error: 'השרת עסוק בייצוא, נסה שוב עוד רגע' });
   const plan = sanitizePlan(req.project.plan, ctxOf(req));
   const tempDir = fs.mkdtempSync(path.join(req.pdir, 'greenscreen-'));
   const outFile = path.join(tempDir, 'motion-clips-green-screen.mp4');
