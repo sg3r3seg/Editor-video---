@@ -283,3 +283,82 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .project-delete{position:absolute;top:5px;right:5px;background:#111827bb;border-radius:7px;padding:2px 7px}
 .project-empty{grid-column:1/-1;display:grid;justify-items:center;text-align:center;padding:30px 15px;border:1px dashed #3a3a4b;border-radius:12px;color:#a7a9b8;gap:6px}.project-empty span{font-size:28px;color:#8b7bff}.project-empty b{color:#e8e8ee}.project-empty p{font-size:12px;margin:0}
 @media(max-width:760px){.auth-shell{grid-template-columns:1fr;min-height:0}.auth-showcase{display:none}.auth-card{padding:30px 24px}.auth{padding:12px}.project-grid{grid-template-columns:1fr 1fr}.user-greeting{font-size:11px}}
+
+
+/* Project dashboard search and sorting */
+.project-library-tools{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;margin:4px 0}
+.project-library-tools .project-search,.project-library-tools .project-sort{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid #3b4857;border-radius:7px;background:#111923;color:#e8f1fa;font:inherit;font-size:12px}
+.project-library-tools .project-search::placeholder{color:#8292a4}
+.project-library-tools .project-search:focus,.project-library-tools .project-sort:focus{outline:2px solid #4b9cff55;border-color:#4b9cff}
+@media(max-width:420px){.project-library-tools{grid-template-columns:1fr 125px;gap:6px}}
+
+
+/* CLIPS STUDIO — original timeline tool rail */
+.timeline-tools{width:48px;flex:0 0 48px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 5px;background:linear-gradient(180deg,#1d2733,#151b23);border-right:1px solid #354353;overflow-y:auto;z-index:2}
+.timeline-tool{width:36px;height:36px;min-height:36px;display:grid;grid-template-rows:20px 10px;align-content:center;justify-items:center;gap:1px;padding:2px;border:1px solid transparent;border-radius:6px;background:transparent;color:#b9c7d5;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+.timeline-tool:hover{background:#263b50;border-color:#45627e;color:#fff}
+.timeline-tool.active{background:linear-gradient(145deg,#174d78,#1d6da4);border-color:#55baff;color:#fff;box-shadow:0 0 0 1px #2c8dcb55,inset 0 1px #ffffff20}
+.timeline-tool-icon{font-size:19px;line-height:20px;font-weight:600}
+.timeline-tool-label{font-size:8px;line-height:10px;white-space:nowrap;opacity:.88}
+.timeline-tool:focus-visible{outline:2px solid #78caff;outline-offset:2px}
+@media(max-width:900px){.timeline-tools{width:42px;flex-basis:42px;padding:6px 3px}.timeline-tool{width:34px;height:34px;min-height:34px}}
+
+
+/* Mobile-first editor layout: use the screen as a focused workspace, not a squeezed desktop */
+@media(max-width:900px){
+  html,body{width:100%;height:100%;min-height:100%;overflow:hidden;overscroll-behavior:none}
+  body{min-height:100dvh}
+  .app{
+    width:100%;height:100dvh;min-height:0;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:46px 42px minmax(150px,38dvh) minmax(0,1fr);
+    grid-template-areas:"top" "nav" "mon" "dock";
+    gap:0;overflow:hidden;padding:0 0 calc(54px + env(safe-area-inset-bottom));
+  }
+  .top{grid-area:top;min-width:0;overflow:hidden;padding-inline:8px;gap:6px}
+  .top .logo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .workspace-nav{grid-area:nav;min-width:0;width:100%;height:42px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;direction:rtl;touch-action:pan-x}
+  .workspace-nav::-webkit-scrollbar{display:none}
+  .workspace-nav button{flex:0 0 auto;min-height:34px;padding:5px 10px;font-size:11px}
+  .monitor-wrap{grid-area:mon;min-width:0;min-height:0;display:flex;flex-direction:column}
+  .monitor{flex:1;min-height:0;padding:5px;overflow:hidden}
+  .screen{max-width:100%;max-height:100%}
+  .transport{flex:0 0 42px;min-width:0;padding:5px 8px;gap:6px}
+  .transport #playBtn{width:36px;min-width:36px}
+  .transport .tc{font-size:10px;white-space:nowrap}
+  .transport input{min-width:0}
+  .panel.left,.panel.right,.timeline{grid-area:dock;display:none;min-width:0;min-height:0;height:100%;max-height:100%;overflow:hidden;border:0}
+  body[data-m=tools] .panel.left{display:flex}
+  body[data-m=chat] .panel.right{display:flex}
+  body[data-m=tl] .timeline{display:flex}
+  .panel.left,.panel.right{flex-direction:column}
+  .pbody,.chat{min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+  .timeline{flex-direction:column}
+  .tl-main{flex:1;min-height:0;overflow:hidden}
+  .timeline-tools{flex:0 0 42px;overflow-y:auto;overscroll-behavior:contain}
+  .heads{flex:0 0 56px;width:56px}
+  .tl-scroll{min-width:0;min-height:0;overflow:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+  .mnav{height:calc(54px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex}
+  .mnav button{min-width:0;font-size:12px;padding:4px 2px}
+  .project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .auth{min-height:100dvh;padding:12px;align-items:center}
+  .auth-shell{width:100%;max-width:480px;min-height:0;grid-template-columns:minmax(0,1fr);border-radius:18px}
+  .auth-showcase{display:none}
+  .auth-card{width:100%;min-width:0;padding:28px 22px}
+  .auth-card input{width:100%;min-width:0;font-size:16px}
+  .modal{padding:12px}
+  .modal-card{width:100%;max-width:460px;max-height:calc(100dvh - 24px)}
+}
+@media(max-width:380px){
+  .top button{padding:5px 7px;font-size:10px}
+  .workspace-nav button{padding-inline:8px}
+  .project-grid{grid-template-columns:minmax(0,1fr)}
+  .projects-heading h3{font-size:19px}
+  .timeline-tools{width:38px;flex-basis:38px}
+  .timeline-tool{width:32px}
+}
+@media(max-width:900px) and (orientation:landscape){
+  .app{grid-template-rows:42px 38px minmax(100px,32dvh) minmax(0,1fr)}
+  .monitor{padding:3px}
+  .workspace-nav{height:38px}
+}

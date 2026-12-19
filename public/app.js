@@ -21,7 +21,7 @@ async function api(url, opts = {}) {
 const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return String(m).padStart(2, '0') + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
 
 /* ---------------- state ---------------- */
-const S = { catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+const S = { timelineTool: 'select', catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
 
 const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', speed:'speed', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
 const WORKSPACE_INFO = {
@@ -36,14 +36,15 @@ const WORKSPACE_INFO = {
 function setWorkspace(id){
  document.querySelectorAll('[data-workspace]').forEach(b=>b.classList.toggle('on',b.dataset.workspace===id));
  const target=WORKSPACE_TAB[id]||'projects';
- if(id==='motion'&&!installed('motion-clips')){S.tab='plugins';renderLeft();return;}
- if(id==='captions'&&!installed('subtitles-clips')){S.tab='plugins';renderLeft();return;}
+ if(id==='motion'&&!installed('motion-clips')){S.tab='plugins';renderLeft();if(matchMedia('(max-width:900px)').matches)setDock('tools');return;}
+ if(id==='captions'&&!installed('subtitles-clips')){S.tab='plugins';renderLeft();if(matchMedia('(max-width:900px)').matches)setDock('tools');return;}
  S.tab=target;renderLeft();
  if(WORKSPACE_INFO[id]){
    const [title,desc]=WORKSPACE_INFO[id], body=$('#leftBody');
    body.replaceChildren(h('div',{class:'card workspace-info'},h('h4',{},title),h('p',{},desc),
      h('span',{class:'pill'},'סטטוס: בפיתוח הדרגתי')));
  }
+ if(matchMedia('(max-width:900px)').matches)setDock('tools');
 }
 document.querySelectorAll('[data-workspace]').forEach(b=>b.addEventListener('click',()=>setWorkspace(b.dataset.workspace)));
 
@@ -107,15 +108,40 @@ function renderLeft(soft) {
 
 function panelProjects() {
   const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
-  const sorted = [...S.projects].sort((a,b) => (b.updated || 0) - (a.updated || 0));
-  const cards = sorted.length ? sorted.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
-    h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
-    h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
-    h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
-    h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('div', { class: 'project-empty' }, h('span', {}, '▧'), h('b', {}, 'עדיין אין כאן פרויקטים'), h('p', {}, 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))];
-  return [h('div', { class: 'projects-heading' }, h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')), h('span', { class: 'project-count' }, sorted.length + ' פרויקטים')),
-    file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'), h('div', { id: 'upStatus', class: 'muted small' }),
-    h('div', { class: 'project-grid' }, cards),
+  let query = '';
+  let sortMode = 'recent';
+  const heading = h('div', { class: 'projects-heading' },
+    h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')),
+    h('span', { class: 'project-count' }, S.projects.length + ' פרויקטים'));
+  const search = h('input', {
+    class: 'project-search', type: 'search', placeholder: 'חיפוש לפי שם פרויקט…',
+    'aria-label': 'חיפוש פרויקטים',
+    oninput: (e) => { query = e.target.value.trim().toLocaleLowerCase('he'); renderCards(); }
+  });
+  const sort = h('select', {
+    class: 'project-sort', 'aria-label': 'מיון פרויקטים',
+    onchange: (e) => { sortMode = e.target.value; renderCards(); }
+  }, h('option', { value: 'recent' }, 'עודכנו לאחרונה'), h('option', { value: 'name' }, 'שם הפרויקט'));
+  const cardsWrap = h('div', { class: 'project-grid', id: 'projectGrid' });
+  function renderCards() {
+    const filtered = S.projects.filter((p) => String(p.name || '').toLocaleLowerCase('he').includes(query));
+    filtered.sort((a,b) => sortMode === 'name'
+      ? String(a.name || '').localeCompare(String(b.name || ''), 'he')
+      : (b.updated || 0) - (a.updated || 0));
+    const cards = filtered.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
+      h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
+      h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
+      h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
+      h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')));
+    cardsWrap.replaceChildren(...(cards.length ? cards : [h('div', { class: 'project-empty' },
+      h('span', {}, filtered.length ? '⌕' : '▧'),
+      h('b', {}, filtered.length ? 'לא נמצאו פרויקטים מתאימים' : 'עדיין אין כאן פרויקטים'),
+      h('p', {}, filtered.length ? 'נסה מילות חיפוש אחרות.' : 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))]));
+  }
+  renderCards();
+  return [heading, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
+    h('div', { class: 'project-library-tools' }, search, sort),
+    h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
     h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
 }
 function newProject(f) {
@@ -571,6 +597,34 @@ const HEADS = [['V3', 'כתוביות'], ['V2', 'Motion'], ['V1', 'וידאו'],
 function ppsNow() { if (!S.layout) return 50; const w = Math.max(300, $('#tlScroll').clientWidth - 40); const fit = w / Math.max(1, S.layout.tl.outDuration); return Math.min(fit * S.zoom, 14000 / Math.max(1, S.layout.tl.outDuration)); }
 $('#zoom').oninput = (e) => { S.zoom = +e.target.value; renderTimeline(); };
 $('#tlHeads').replaceChildren(...HEADS.map(([a, b], i) => h('div', { class: i === 3 ? 'a' : '' }, a + ' · ' + b)));
+const TIMELINE_TOOLS = [
+  { id:'select', icon:'↖', label:'בחירה', hint:'בחירת קטעים וגרירה שלהם בציר הזמן' },
+  { id:'track-select', icon:'⇢', label:'בחירת מסלול', hint:'כלי בחירת מסלול — בתהליך פיתוח' },
+  { id:'ripple', icon:'↔', label:'הזזה רציפה', hint:'כלי הזזה רציפה — בתהליך פיתוח' },
+  { id:'razor', icon:'✂', label:'חיתוך', hint:'כלי חיתוך — בתהליך פיתוח' },
+  { id:'slip', icon:'⇥', label:'החלקה', hint:'כלי החלקה — בתהליך פיתוח' },
+  { id:'pen', icon:'⌁', label:'עט ואנימציה', hint:'כלי נקודות ואנימציה — בתהליך פיתוח' },
+  { id:'rectangle', icon:'▢', label:'צורה', hint:'יצירת צורות — בתהליך פיתוח' },
+  { id:'hand', icon:'✋', label:'ניווט', hint:'ניווט בציר הזמן' },
+  { id:'text', icon:'T', label:'טקסט', hint:'הוספת כותרת — בתהליך פיתוח' }
+];
+function setTimelineTool(id) {
+  S.timelineTool = id;
+  const rail = $('#timelineTools'); if (!rail) return;
+  rail.querySelectorAll('button').forEach((b) => {
+    const active = b.dataset.tool === id;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+}
+function renderTimelineTools() {
+  const rail = $('#timelineTools'); if (!rail) return;
+  rail.replaceChildren(...TIMELINE_TOOLS.map((tool) => h('button', {
+    type:'button', class:'timeline-tool' + (S.timelineTool === tool.id ? ' active' : ''),
+    'data-tool':tool.id, title:tool.hint, 'aria-label':tool.label, 'aria-pressed':String(S.timelineTool === tool.id),
+    onclick:() => { setTimelineTool(tool.id); if (tool.id === 'select') say('note','כלי בחירה פעיל. אפשר לבחור קטעים ולגרור אותם בציר הזמן.'); else if (tool.id === 'hand') say('note','כלי ניווט פעיל. אפשר לגלול בציר הזמן.'); else say('note',tool.hint); }
+  }, h('span',{class:'timeline-tool-icon','aria-hidden':'true'},tool.icon), h('span',{class:'timeline-tool-label'},tool.label))));
+}
 function renderTimeline() {
   const inner = $('#tlInner'); if (!S.layout) { inner.replaceChildren(); return; }
   const L = S.layout, pps = ppsNow(), W = Math.ceil(L.tl.outDuration * pps) + 20; inner.style.width = W + 'px';
