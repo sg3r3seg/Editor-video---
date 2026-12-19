@@ -124,14 +124,27 @@
   }
   function clipBox(c, W, H) {
     const even = (n) => Math.round(n / 2) * 2;
-    let w, h;
+    let base, w, h;
     if (c.type === 'transition' || c.type === 'fx') return { x: 0, y: 0, w: W, h: H };
-    if (c.type === 'action') { const z = even(Math.min(W, H * 0.95)); const y = c.pos === 'top' ? H * 0.06 : c.pos === 'bottom' ? H * 0.98 - z : H / 2 - z / 2; return { x: even((W - z) / 2), y: even(y), w: z, h: z }; }
-    if (c.type === 'boom') { w = h = even(Math.min(W, H) * 0.9); return { x: even((W - w) / 2), y: even(H / 2 - h / 2), w, h }; }
-    if (c.type === 'typed') { w = even(W * 0.86); h = even(Math.min(W, H) * 0.3); }
-    else if (c.type === 'title') { w = even(W * 0.92); h = even(Math.min(W, H) * 0.3); }
-    else { w = even(Math.min(W * 0.78, H * 0.6)); h = even(w * 0.26); }
-    return { x: even((W - w) / 2), y: even(posY(c.pos, H, h)), w, h };
+    if (c.type === 'action') {
+      const z = even(Math.min(W, H * 0.95));
+      const y = c.pos === 'top' ? H * 0.06 : c.pos === 'bottom' ? H * 0.98 - z : H / 2 - z / 2;
+      base = { x: even((W - z) / 2), y: even(y), w: z, h: z };
+    } else if (c.type === 'boom') {
+      w = h = even(Math.min(W, H) * 0.9);
+      base = { x: even((W - w) / 2), y: even(H / 2 - h / 2), w, h };
+    } else {
+      if (c.type === 'typed') { w = even(W * 0.86); h = even(Math.min(W, H) * 0.3); }
+      else if (c.type === 'title') { w = even(W * 0.92); h = even(Math.min(W, H) * 0.3); }
+      else { w = even(Math.min(W * 0.78, H * 0.6)); h = even(w * 0.26); }
+      base = { x: even((W - w) / 2), y: even(posY(c.pos, H, h)), w, h };
+    }
+    const scale = clamp(Number(c.transformScale) || 1, 0.15, 2.5);
+    const boxW = Math.max(2, even(base.w * scale));
+    const boxH = Math.max(2, even(base.h * scale));
+    const centerX = c.transformX == null ? base.x + base.w / 2 : clamp(Number(c.transformX), 0, 1) * W;
+    const centerY = c.transformY == null ? base.y + base.h / 2 : clamp(Number(c.transformY), 0, 1) * H;
+    return { x: even(centerX - boxW / 2), y: even(centerY - boxH / 2), w: boxW, h: boxH };
   }
   function captionBox(sub, W, H) {
     const even = (n) => Math.round(n / 2) * 2;
