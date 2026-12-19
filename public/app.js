@@ -129,10 +129,15 @@ function panelProjects() {
       ? String(a.name || '').localeCompare(String(b.name || ''), 'he')
       : (b.updated || 0) - (a.updated || 0));
     const cards = filtered.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
-      h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
-      h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
+      h('div', { class: 'project-card-thumb' }, h('span', {}, p.hasOutput ? '✓' : '▶'), h('small', {}, fmt(p.meta.duration))),
+      h('div', { class: 'project-card-info' },
+        h('b', { dir: 'auto', title: p.name }, p.name),
+        h('small', {}, (p.shared ? 'פרויקט משותף · מאת ' + (p.ownerName || 'יוצר') : 'הפרויקט שלי') + (p.hasOutput ? ' · סרטון מוכן להורדה' : ' · אפשר להמשיך לערוך')),
+        h('small', {}, p.collaboratorCount ? '👥 ' + p.collaboratorCount + ' משתתפים' : (p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור'))),
       h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
-      h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')));
+      ...(p.hasOutput ? [h('a', { class: 'project-download-link', href: '/api/projects/' + p.id + '/output.mp4?download=1', onclick: (e) => e.stopPropagation() }, 'הורדת הסרטון ↓')] : []),
+      ...(!p.shared ? [h('button', { class: 'project-share ghost', title: 'הוספת אנשים לפרויקט', onclick: (e) => { e.stopPropagation(); manageCollaborators(p); } }, '👥 שיתוף')] : []),
+      ...(!p.shared ? [h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')] : [])));
     cardsWrap.replaceChildren(...(cards.length ? cards : [h('div', { class: 'project-empty' },
       h('span', {}, filtered.length ? '⌕' : '▧'),
       h('b', {}, filtered.length ? 'לא נמצאו פרויקטים מתאימים' : 'עדיין אין כאן פרויקטים'),
@@ -143,6 +148,26 @@ function panelProjects() {
     h('div', { class: 'project-library-tools' }, search, sort),
     h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
     h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
+}
+async function manageCollaborators(p) {
+  try {
+    const data = await api('/api/projects/' + p.id + '/collaborators');
+    if (!data.owner) { alert('רק בעל הפרויקט יכול לנהל משתתפים.'); return; }
+    const existing = data.collaborators.map((x) => x.username);
+    const action = prompt('משתתפים קיימים: ' + (existing.length ? existing.join(', ') : 'אין עדיין') + '\\n\\nהקלד שם משתמש להזמנה או להסרה (להסרה הוסף סימן מינוס לפני השם):');
+    if (!action || !action.trim()) return;
+    const value = action.trim();
+    if (value.startsWith('-')) {
+      const username = value.slice(1).trim();
+      if (!username) return;
+      await api('/api/projects/' + p.id + '/collaborators/' + encodeURIComponent(username), { method: 'DELETE' });
+      alert('המשתתף הוסר מהפרויקט.');
+    } else {
+      await api('/api/projects/' + p.id + '/collaborators', { method: 'POST', body: { username: value } });
+      alert('המשתמש נוסף לפרויקט. הוא יראה אותו בספריית הפרויקטים שלו ויוכל להמשיך לערוך.');
+    }
+    await loadProjects(); renderLeft();
+  } catch (e) { alert(e.message || 'לא ניתן לנהל את שיתוף הפרויקט כרגע'); }
 }
 function newProject(f) {
   const st = $('#upStatus'); const fd = new FormData(); fd.append('video', f); fd.append('name', f.name);
