@@ -146,19 +146,27 @@ function panelPlugins() {
         if (S.project) { S.project.plan = S.plan; relayout(); }
       } catch (e) { alert(e.message || 'לא ניתן לעדכן את הפלאגין כרגע'); }
     };
+    const requiredLabel = p.requiredPlan ? 'נדרש מסלול ' + p.requiredPlan.toUpperCase() : 'כלול בגישה הבסיסית';
+    const actionControl = p.installed
+      ? h('button', { class: 'plugin-tile-action', onclick: action }, 'הסר פלאגין')
+      : p.canInstall
+        ? h('button', { class: 'plugin-tile-action primary', onclick: action }, 'התקן פלאגין')
+        : h('a', { class: 'plugin-tile-action primary', href: '/plans' }, 'בחירת מסלול');
     return h('article', { class: 'plugin-tile' },
       h('div', { class: 'plugin-tile-top' },
         h('span', { class: 'plugin-tile-icon' }, icon),
-        h('span', { class: 'plugin-tile-status' + (p.installed ? ' installed' : '') }, p.installed ? 'מותקן' : 'זמין')),
+        h('span', { class: 'plugin-tile-status' + (p.installed ? ' installed' : '') }, p.installed ? 'מותקן' : (p.canInstall ? 'זמין' : 'מסלול בתשלום'))),
       h('h4', { title: p.name }, p.name),
       h('p', { class: 'plugin-tile-description', title: p.description }, p.description),
       h('div', { class: 'plugin-tile-tags' }, (p.features || []).slice(0, 2).map((f) => h('span', {}, f))),
-      h('button', { class: 'plugin-tile-action' + (p.installed ? '' : ' primary'), onclick: action }, p.installed ? 'הסר פלאגין' : 'התקן פלאגין'));
+      h('p', { class: 'muted small' }, requiredLabel),
+      actionControl);
   });
   return [
     h('div', { class: 'plugin-library-heading' },
       h('div', {}, h('strong', {}, 'ספריית פלאגינים'), h('span', {}, S.plugins.length + ' פלאגינים')),
-      h('p', {}, 'בחר פלאגין כדי להוסיף כלים לסביבת העריכה שלך.')),
+      h('p', {}, 'בחר פלאגין כדי להוסיף כלים לסביבת העריכה שלך. בדקו את מסלולי המנוי כדי לפתוח תוספים נוספים.',
+        h('a', { href: '/plans', style: 'margin-inline-start:8px;color:#75bdff;font-weight:700' }, 'למסלולי המנוי ←'))),
     h('div', { class: 'plugin-tile-grid' }, tiles.length ? tiles : [h('p', { class: 'muted small' }, 'אין כרגע פלאגינים זמינים.')])
   ];
 }
