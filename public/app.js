@@ -21,7 +21,7 @@ async function api(url, opts = {}) {
 const fmt = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60); return String(m).padStart(2, '0') + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
 
 /* ---------------- state ---------------- */
-const S = { timelineTool: 'select', catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
+const S = { timelineTool: 'select', catalog: { fx: [], actions: { P: {}, M: {}, A: {} } }, actPlat: 'yt', me: null, plugins: [], projects: [], invitations: [], project: null, plan: null, layout: null, outT: 0, playing: false, sel: null, tab: 'projects', undo: [], zoom: 1, busy: false };
 
 const WORKSPACE_TAB = { projects:'projects', media:'projects', editing:'projects', speed:'speed', motion:'motion', captions:'subs', audio:'projects', color:'projects', graphics:'motion', ai:'plugins', export:'projects' };
 const WORKSPACE_INFO = {
@@ -69,13 +69,14 @@ async function boot() {
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   $('#userName').textContent = S.me.username; $('#userAvatar').textContent = (S.me.username || 'U').trim().slice(0,1).toUpperCase();
   await document.fonts.load('900 40px "CS Heebo"').catch(() => {});
-  await Promise.all([loadPlugins(), loadProjects(), api('/api/catalog').then((c) => { S.catalog = c; })]);
+  await Promise.all([loadPlugins(), loadProjects(), loadInvitations(), api('/api/catalog').then((c) => { S.catalog = c; })]);
   await document.fonts.load('900 40px Heebo').catch(() => {});
   renderLeft(); renderChips(); renderAll();
   if (!S.chatInit) { S.chatInit = true; say('ai', 'היי ' + S.me.username + '! פתח פרויקט (או העלה סרטון חדש) וכתוב לי מה לערוך. ' + (S.me.ai ? '' : '\n(בשרת הזה עוד לא הוגדר מפתח Claude, לכן אבין רק בקשות פשוטות.)')); }
 }
 async function loadPlugins() { S.plugins = await api('/api/plugins'); }
 async function loadProjects() { S.projects = await api('/api/projects'); }
+async function loadInvitations() { S.invitations = await api('/api/invitations'); }
 const installed = (id) => S.plugins.some((p) => p.id === id && p.installed);
 
 /* ---------------- plan helpers ---------------- */
@@ -144,27 +145,46 @@ function panelProjects() {
       h('p', {}, filtered.length ? 'נסה מילות חיפוש אחרות.' : 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))]));
   }
   renderCards();
-  return [heading, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
+  const invitationsPanel = S.invitations.length ? h('section', { class: 'project-invitations' },
+    h('div', { class: 'project-invitations-heading' }, h('b', {}, 'הזמנות שמחכות לך'), h('span', { class: 'project-count' }, S.invitations.length + ' ממתינות')),
+    ...S.invitations.map((inv) => h('article', { class: 'invitation-card' },
+      h('div', {}, h('strong', {}, inv.projectName), h('small', {}, 'הוזמנת על ידי ' + inv.ownerName)),
+      h('div', { class: 'invitation-actions' },
+        h('button', { class: 'primary', onclick: async (e) => { e.stopPropagation(); await answerInvitation(inv, true); } }, 'אישור והצטרפות'),
+        h('button', { class: 'ghost', onclick: async (e) => { e.stopPropagation(); await answerInvitation(inv, false); } }, 'דחייה'))))) : null;
+  return [heading, invitationsPanel, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
     h('div', { class: 'project-library-tools' }, search, sort),
     h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
     h('p', { class: 'muted small' }, 'הפרויקטים הפרטיים שלך והפרויקטים ששותפו איתך מופיעים כאן. רק מוזמנים יכולים לפתוח פרויקט משותף.')];
+}
+async function answerInvitation(inv, accept) {
+  const action = accept ? 'accept' : 'decline';
+  try {
+    await api('/api/projects/' + inv.projectId + '/invitations/' + action, { method: 'POST' });
+    await Promise.all([loadInvitations(), loadProjects()]);
+    renderLeft();
+    if (accept) say('note', 'הצטרפת לפרויקט ' + inv.projectName + '. עכשיו אפשר לפתוח ולהמשיך לערוך אותו.');
+  } catch (e) { alert(e.message || 'לא ניתן לעדכן את ההזמנה'); }
 }
 async function manageCollaborators(p) {
   try {
     const data = await api('/api/projects/' + p.id + '/collaborators');
     if (!data.owner) { alert('רק בעל הפרויקט יכול לנהל משתתפים.'); return; }
     const existing = data.collaborators.map((x) => x.username);
-    const action = prompt('משתתפים קיימים: ' + (existing.length ? existing.join(', ') : 'אין עדיין') + '. להזמנה הקלד שם משתמש; להסרה הקלד מינוס ואז שם משתמש.');
+    const pending = (data.pending || []).map((x) => x.username);
+    const action = prompt('משתתפים מאושרים: ' + (existing.length ? existing.join(', ') : 'אין') +
+      '\nממתינים לאישור: ' + (pending.length ? pending.join(', ') : 'אין') +
+      '\n\nלהזמנה חדשה הקלד שם משתמש. להסרה או ביטול הזמנה הקלד מינוס ואז שם משתמש.');
     if (!action || !action.trim()) return;
     const value = action.trim();
     if (value.startsWith('-')) {
       const username = value.slice(1).trim();
       if (!username) return;
       await api('/api/projects/' + p.id + '/collaborators/' + encodeURIComponent(username), { method: 'DELETE' });
-      alert('המשתתף הוסר מהפרויקט.');
+      alert('הגישה הוסרה או שההזמנה בוטלה.');
     } else {
       await api('/api/projects/' + p.id + '/collaborators', { method: 'POST', body: { username: value } });
-      alert('המשתמש נוסף לפרויקט. הוא יראה אותו בספריית הפרויקטים שלו ויוכל להמשיך לערוך.');
+      alert('נשלחה הזמנה בתוך CLIPS STUDIO. המשתמש יקבל גישה רק אחרי שילחץ על אישור.');
     }
     await loadProjects(); renderLeft();
   } catch (e) { alert(e.message || 'לא ניתן לנהל את שיתוף הפרויקט כרגע'); }
