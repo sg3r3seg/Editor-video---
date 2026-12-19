@@ -382,7 +382,8 @@ function addClip(pre) {
 }
 function panelMotion() {
   const sel = S.plan && S.plan.overlays.find((o) => o.id === S.sel);
-  const out = [h('div', { class: 'muted small' }, S.project ? 'מוסיף בנקודת ההשמעה הנוכחית:' : 'פתח פרויקט כדי להוסיף אנימציות.'),
+  const out = [h('div', { class: 'card motion-drag-help' }, h('b', {}, 'הזזה על מסך התצוגה'), h('p', { class: 'muted small' }, 'עצור את הסרטון, בחר אנימציה או אלמנט שמופיע כרגע בתצוגה, ואז גרור אותו למיקום הרצוי. גרור פינה כדי להגדיל או להקטין. השינוי נשמר בפרויקט ובייצוא.')),
+    h('div', { class: 'muted small' }, S.project ? 'מוסיף בנקודת ההשמעה הנוכחית:' : 'פתח פרויקט כדי להוסיף אנימציות.'),
     h('div', { class: 'presets' }, PRESETS.map(([n, pre]) => h('button', { disabled: !S.project, onclick: () => addClip(pre) }, n)))];
   out.push(h('div', { class: 'muted small' }, 'ספריית Motion Clips (' + S.catalog.fx.length + ')'),
     h('div', { class: 'presets' }, S.catalog.fx.map((f) => h('button', { disabled: !S.project, onclick: () => addClip({ type: 'fx', fx: f.id, duration: f.duration, params: {}, pos: 'center' }) }, f.name_he || f.name))));
@@ -530,7 +531,8 @@ function finishOverlayDrag(e) {
 }
 function visibleOverlayClips() {
   if (!S.layout) return [];
-  return S.layout.clips.filter((c) => c.type !== 'fx' && c.type !== 'transition' && S.outT >= c.o0 && S.outT <= c.o1);
+  // Every visible overlay/graphic can be selected, moved and resized on the preview.
+  return S.layout.clips.filter((c) => c.type !== 'transition' && S.outT >= c.o0 && S.outT <= c.o1);
 }
 function overlayCorners(box) {
   return [
