@@ -187,7 +187,7 @@ app.delete('/api/project-folders/:id', auth.requireUser, (req, res) => {
   let folders = []; try { folders = readJson(file); } catch {}
   if (!folders.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'התיקייה לא נמצאה' });
   folders = folders.filter((x) => x.id !== req.params.id); writeJson(file, folders);
-  const dir = path.join(userDir(req.user), 'projects');
+  const dir = userDir(req.user);
   if (fs.existsSync(dir)) for (const id of fs.readdirSync(dir).filter(idOk)) {
     try { const pf = path.join(dir, id, 'project.json'); const p = readJson(pf); if (p.folderId === req.params.id) { p.folderId = null; writeJson(pf, p); } } catch {}
   }
