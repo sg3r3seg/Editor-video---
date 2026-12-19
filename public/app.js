@@ -73,6 +73,35 @@ async function boot() {
   await document.fonts.load('900 40px Heebo').catch(() => {});
   renderLeft(); renderChips(); renderAll();
   if (!S.chatInit) { S.chatInit = true; say('ai', 'היי ' + S.me.username + '! פתח פרויקט (או העלה סרטון חדש) וכתוב לי מה לערוך. ' + (S.me.ai ? '' : '\n(בשרת הזה עוד לא הוגדר מפתח Claude, לכן אבין רק בקשות פשוטות.)')); }
+  startProjectSync();
+}
+let projectSyncTimer = null;
+function startProjectSync() {
+  if (projectSyncTimer) return;
+  projectSyncTimer = setInterval(async () => {
+    if (!S.project || document.hidden) return;
+    const projectId = S.project.id;
+    try {
+      const remote = await api('/api/projects/' + projectId);
+      if (!S.project || S.project.id !== projectId) return;
+      const remoteUpdated = Number(remote.updated) || 0;
+      if (remoteUpdated > (Number(S.project.updated) || 0)) {
+        const localPlan = JSON.stringify(S.plan);
+        const remotePlan = JSON.stringify(remote.plan);
+        S.project.updated = remoteUpdated;
+        if (remotePlan !== localPlan) {
+          pause();
+          S.project = remote;
+          S.plan = remote.plan;
+          S.undo = [];
+          $('#undoBtn').disabled = true;
+          relayout();
+          renderLeft(true);
+          say('note', 'התקבלו שינויים בפרויקט ממשתתף אחר.');
+        }
+      }
+    } catch (e) { /* Retry on the next sync cycle. */ }
+  }, 2500);
 }
 async function loadPlugins() { S.plugins = await api('/api/plugins'); }
 async function loadProjects() { S.projects = await api('/api/projects'); }
@@ -82,7 +111,17 @@ const installed = (id) => S.plugins.some((p) => p.id === id && p.installed);
 /* ---------------- plan helpers ---------------- */
 function snapshot() { S.undo.push(JSON.stringify(S.plan)); if (S.undo.length > 60) S.undo.shift(); $('#undoBtn').disabled = false; }
 let saveT;
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => { if (S.project) api(`/api/projects/${S.project.id}/plan`, { method: 'PUT', body: { plan: S.plan } }).catch(() => {}); }, 500); }
+function persist() {
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    if (!S.project) return;
+    const projectId = S.project.id;
+    try {
+      const result = await api(`/api/projects/${projectId}/plan`, { method: 'PUT', body: { plan: S.plan } });
+      if (S.project && S.project.id === projectId && result.updated) S.project.updated = result.updated;
+    } catch (e) { console.warn('Project autosave failed:', e.message); }
+  }, 500);
+}
 function mutate(fn, opts = {}) { if (!S.plan) return; if (!opts.nosnap) snapshot(); fn(S.plan); relayout(); persist(); }
 function setPlan(plan) { S.plan = plan; relayout(); }
 $('#undoBtn').onclick = undo;
