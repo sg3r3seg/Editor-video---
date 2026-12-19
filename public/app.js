@@ -125,9 +125,12 @@ function persist() {
     if (!S.project) return;
     const projectId = S.project.id;
     try {
-      const result = await api(`/api/projects/${projectId}/plan`, { method: 'PUT', body: { plan: S.plan } });
+      const result = await api(`/api/projects/${projectId}/plan`, { method: 'PUT', body: { plan: S.plan, expectedUpdated: S.project.updated } });
       if (S.project && S.project.id === projectId && result.updated) S.project.updated = result.updated;
-    } catch (e) { console.warn('Project autosave failed:', e.message); }
+    } catch (e) {
+      console.warn('Project autosave failed:', e.message);
+      if (S.project && S.project.id === projectId && /הפרויקט השתנה/.test(e.message)) say('note', e.message);
+    }
   }, 500);
 }
 function mutate(fn, opts = {}) { if (!S.plan) return; if (!opts.nosnap) snapshot(); fn(S.plan); relayout(); persist(); }
@@ -767,8 +770,8 @@ $('#promptForm').onsubmit = async (e) => {
   e.preventDefault(); const pr = $('#prompt').value.trim(); if (!pr || !S.project || S.busy) return;
   S.busy = true; $('#sendBtn').disabled = true; say('me', pr); $('#prompt').value = ''; const wait = h('div', { class: 'msg note' }, 'Claude חושב…'); $('#chat').append(wait);
   try {
-    const r = await api(`/api/projects/${S.project.id}/plan`, { method: 'POST', body: { prompt: pr, plan: S.plan } });
-    wait.remove(); snapshot(); setPlan(r.plan); say('ai', r.reply || 'בוצע'); (r.notes || []).forEach((n) => say('note', n)); renderLeft(); seekOut(S.outT);
+    const r = await api(`/api/projects/${S.project.id}/plan`, { method: 'POST', body: { prompt: pr, plan: S.plan, expectedUpdated: S.project.updated } });
+    wait.remove(); if (r.updated) S.project.updated = r.updated; snapshot(); setPlan(r.plan); say('ai', r.reply || 'בוצע'); (r.notes || []).forEach((n) => say('note', n)); renderLeft(); seekOut(S.outT);
   } catch (er) { wait.remove(); say('note', er.message); }
   S.busy = false; $('#sendBtn').disabled = false;
 };
