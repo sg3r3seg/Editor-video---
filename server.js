@@ -86,7 +86,7 @@ function pendingInvitationProject(req, res, next) {
 const savePlan = (req, plan) => { req.project.plan = plan; req.project.updated = Date.now(); writeJson(path.join(req.pdir, 'project.json'), req.project); };
 const pub = (p, ownerId, ownerName, shared = false) => {
   const dir = path.join(auth.DATA, 'users', ownerId, 'projects', p.id);
-  return { id: p.id, name: p.name, meta: { duration: p.meta.duration, width: p.meta.width, height: p.meta.height }, updated: p.updated, ownerId, ownerName, shared, collaboratorCount: (p.collaborators || []).length, hasOutput: fs.existsSync(path.join(dir, 'output.mp4')) };
+  return { id: p.id, name: p.name, folderId: p.folderId || null, meta: { duration: p.meta.duration, width: p.meta.width, height: p.meta.height }, updated: p.updated, ownerId, ownerName, shared, collaboratorCount: (p.collaborators || []).length, hasOutput: fs.existsSync(path.join(dir, 'output.mp4')) };
 };
 
 // ---- simple rate limit for login/register
@@ -157,6 +157,42 @@ const findLogoFile = (dir, id) => {
   }
   return null;
 };
+app.get('/api/project-folders', auth.requireUser, (req, res) => {
+  const file = path.join(userDir(req.user), 'folders.json');
+  let folders = []; try { folders = readJson(file); } catch {}
+  res.json(Array.isArray(folders) ? folders : []);
+});
+app.post('/api/project-folders', auth.requireUser, (req, res) => {
+  const name = String(req.body.name || '').replace(/[\\u0000-\\u001f<>]/g, '').trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: 'צריך לתת שם לתיקייה' });
+  const file = path.join(userDir(req.user), 'folders.json');
+  let folders = []; try { folders = readJson(file); } catch {}
+  if (folders.length >= 50) return res.status(400).json({ error: 'אפשר ליצור עד 50 תיקיות' });
+  if (folders.some((x) => x.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return res.status(409).json({ error: 'כבר קיימת תיקייה בשם הזה' });
+  const folder = { id: crypto.randomBytes(6).toString('hex'), name, created: Date.now() };
+  folders.push(folder); writeJson(file, folders); res.status(201).json(folder);
+});
+app.patch('/api/project-folders/:id', auth.requireUser, (req, res) => {
+  const file = path.join(userDir(req.user), 'folders.json');
+  let folders = []; try { folders = readJson(file); } catch {}
+  const folder = folders.find((x) => x.id === req.params.id);
+  if (!folder) return res.status(404).json({ error: 'התיקייה לא נמצאה' });
+  const name = String(req.body.name || '').replace(/[\\u0000-\\u001f<>]/g, '').trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: 'צריך לתת שם לתיקייה' });
+  if (folders.some((x) => x.id !== folder.id && x.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return res.status(409).json({ error: 'כבר קיימת תיקייה בשם הזה' });
+  folder.name = name; writeJson(file, folders); res.json(folder);
+});
+app.delete('/api/project-folders/:id', auth.requireUser, (req, res) => {
+  const file = path.join(userDir(req.user), 'folders.json');
+  let folders = []; try { folders = readJson(file); } catch {}
+  if (!folders.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'התיקייה לא נמצאה' });
+  folders = folders.filter((x) => x.id !== req.params.id); writeJson(file, folders);
+  const dir = path.join(userDir(req.user), 'projects');
+  if (fs.existsSync(dir)) for (const id of fs.readdirSync(dir).filter(idOk)) {
+    try { const pf = path.join(dir, id, 'project.json'); const p = readJson(pf); if (p.folderId === req.params.id) { p.folderId = null; writeJson(pf, p); } } catch {}
+  }
+  res.json({ ok: true });
+});
 app.get('/api/projects', auth.requireUser, (req, res) => {
   const usersRoot = path.join(auth.DATA, 'users');
   const list = [];
@@ -257,7 +293,16 @@ app.delete('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
   res.json({ ok: true });
 });
 app.patch('/api/projects/:id', auth.requireUser, ownProject, (req, res) => {
-  req.project.name = String(req.body.name || req.project.name).replace(/[\u0000-\u001f<>]/g, '').slice(0, 60); req.project.updated = Date.now();
+  if (req.body.name != null) req.project.name = String(req.body.name || req.project.name).replace(/[\\u0000-\\u001f<>]/g, '').slice(0, 60);
+  if (req.body.folderId !== undefined) {
+    if (!req.isProjectOwner) return res.status(403).json({ error: 'רק בעל הפרויקט יכול להעביר אותו לתיקייה' });
+    const foldersFile = path.join(userDir(req.user), 'folders.json');
+    let folders = []; try { folders = readJson(foldersFile); } catch {}
+    const folderId = req.body.folderId || null;
+    if (folderId && !folders.some((x) => x.id === folderId)) return res.status(400).json({ error: 'התיקייה לא נמצאה' });
+    req.project.folderId = folderId;
+  }
+  req.project.updated = Date.now();
   writeJson(path.join(req.pdir, 'project.json'), req.project);
   const owner = auth.findUserById(req.project.ownerId);
   res.json(pub(req.project, req.project.ownerId, owner ? owner.username : 'יוצר', !req.isProjectOwner));
