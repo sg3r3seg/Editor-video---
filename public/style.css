@@ -362,3 +362,8 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
   .monitor{padding:3px}
   .workspace-nav{height:38px}
 }
+
+/* Direct access to the creator download library */
+.download-nav-link{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:5px 10px;border:1px solid #42617a;border-radius:4px;color:#bce7ff;background:#172b3d;font-size:11px;font-weight:700;white-space:nowrap}
+.download-nav-link:hover{border-color:#55baff;background:#1e3e57;color:#fff}
+@media(max-width:900px){.download-nav-link{font-size:10px;padding:5px 7px;min-height:32px}}
