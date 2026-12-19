@@ -3,12 +3,20 @@ services:
     name: clips-studio
     runtime: docker
     plan: starter
-    healthCheckPath: /
+    healthCheckPath: /healthz
     disk:
       name: clips-data
       mountPath: /data
       sizeGB: 10
     envVars:
+      - key: MAX_PARALLEL_RENDERS
+        value: "1"
+      - key: MAX_UPLOAD_MB
+        value: "200"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ELEVENLABS_API_KEY
