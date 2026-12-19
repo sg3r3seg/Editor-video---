@@ -378,3 +378,7 @@ input:focus,select:focus,textarea:focus{border-color:#45a6e8}
 .invitation-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .invitation-actions button{padding:7px 10px;font-size:11px;white-space:nowrap}
 @media(max-width:520px){.invitation-card{align-items:stretch;flex-direction:column}.invitation-actions{justify-content:flex-start}}
+
+/* Direct manipulation for Motion Clips elements in the preview monitor */
+.screen canvas.overlay-drag-enabled{pointer-events:auto;cursor:move;touch-action:none}
+.screen canvas.overlay-drag-enabled:active{cursor:grabbing}
