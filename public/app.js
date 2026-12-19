@@ -107,15 +107,40 @@ function renderLeft(soft) {
 
 function panelProjects() {
   const file = h('input', { type: 'file', accept: 'video/*,.mkv', class: 'hidden', onchange: () => file.files[0] && newProject(file.files[0]) });
-  const sorted = [...S.projects].sort((a,b) => (b.updated || 0) - (a.updated || 0));
-  const cards = sorted.length ? sorted.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
-    h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
-    h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
-    h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
-    h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕'))) : [h('div', { class: 'project-empty' }, h('span', {}, '▧'), h('b', {}, 'עדיין אין כאן פרויקטים'), h('p', {}, 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))];
-  return [h('div', { class: 'projects-heading' }, h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')), h('span', { class: 'project-count' }, sorted.length + ' פרויקטים')),
-    file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'), h('div', { id: 'upStatus', class: 'muted small' }),
-    h('div', { class: 'project-grid' }, cards),
+  let query = '';
+  let sortMode = 'recent';
+  const heading = h('div', { class: 'projects-heading' },
+    h('div', {}, h('span', { class: 'auth-kicker' }, 'המרחב האישי שלך'), h('h3', {}, 'הפרויקטים שלי'), h('p', {}, 'כל מה שהתחלת ליצור — מחכה לך כאן.')),
+    h('span', { class: 'project-count' }, S.projects.length + ' פרויקטים'));
+  const search = h('input', {
+    class: 'project-search', type: 'search', placeholder: 'חיפוש לפי שם פרויקט…',
+    'aria-label': 'חיפוש פרויקטים',
+    oninput: (e) => { query = e.target.value.trim().toLocaleLowerCase('he'); renderCards(); }
+  });
+  const sort = h('select', {
+    class: 'project-sort', 'aria-label': 'מיון פרויקטים',
+    onchange: (e) => { sortMode = e.target.value; renderCards(); }
+  }, h('option', { value: 'recent' }, 'עודכנו לאחרונה'), h('option', { value: 'name' }, 'שם הפרויקט'));
+  const cardsWrap = h('div', { class: 'project-grid', id: 'projectGrid' });
+  function renderCards() {
+    const filtered = S.projects.filter((p) => String(p.name || '').toLocaleLowerCase('he').includes(query));
+    filtered.sort((a,b) => sortMode === 'name'
+      ? String(a.name || '').localeCompare(String(b.name || ''), 'he')
+      : (b.updated || 0) - (a.updated || 0));
+    const cards = filtered.map((p) => h('article', { class: 'project-card' + (S.project && S.project.id === p.id ? ' active' : ''), onclick: () => openProject(p.id) },
+      h('div', { class: 'project-card-thumb' }, h('span', {}, '▶'), h('small', {}, fmt(p.meta.duration))),
+      h('div', { class: 'project-card-info' }, h('b', { dir: 'auto', title: p.name }, p.name), h('small', {}, p.updated ? 'עודכן ' + new Date(p.updated).toLocaleDateString('he-IL') : 'פרויקט שמור')),
+      h('button', { class: 'project-continue', onclick: (e) => { e.stopPropagation(); openProject(p.id); } }, 'המשך עריכה ←'),
+      h('button', { class: 'project-delete ghost danger', title: 'מחק פרויקט', onclick: (e) => { e.stopPropagation(); delProject(p); } }, '✕')));
+    cardsWrap.replaceChildren(...(cards.length ? cards : [h('div', { class: 'project-empty' },
+      h('span', {}, filtered.length ? '⌕' : '▧'),
+      h('b', {}, filtered.length ? 'לא נמצאו פרויקטים מתאימים' : 'עדיין אין כאן פרויקטים'),
+      h('p', {}, filtered.length ? 'נסה מילות חיפוש אחרות.' : 'העלה סרטון ראשון והפרויקט שלך יישמר כאן להמשך עריכה.'))]));
+  }
+  renderCards();
+  return [heading, file, h('button', { class: 'primary project-new', onclick: () => file.click() }, '+ פרויקט חדש · העלאת סרטון'),
+    h('div', { class: 'project-library-tools' }, search, sort),
+    h('div', { id: 'upStatus', class: 'muted small' }), cardsWrap,
     h('p', { class: 'muted small' }, 'הפרויקטים פרטיים ומוצגים רק בחשבון המחובר.')];
 }
 function newProject(f) {
