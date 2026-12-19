@@ -621,7 +621,7 @@ function renderTimelineTools() {
   const rail = $('#timelineTools'); if (!rail) return;
   rail.replaceChildren(...TIMELINE_TOOLS.map((tool) => h('button', {
     type:'button', class:'timeline-tool' + (S.timelineTool === tool.id ? ' active' : ''),
-    dataset:undefined, title:tool.hint, 'aria-label':tool.label, 'aria-pressed':String(S.timelineTool === tool.id),
+    'data-tool':tool.id, title:tool.hint, 'aria-label':tool.label, 'aria-pressed':String(S.timelineTool === tool.id),
     onclick:() => { setTimelineTool(tool.id); if (tool.id === 'select') say('note','כלי בחירה פעיל. אפשר לבחור קטעים ולגרור אותם בציר הזמן.'); else if (tool.id === 'hand') say('note','כלי ניווט פעיל. אפשר לגלול בציר הזמן.'); else say('note',tool.hint); }
   }, h('span',{class:'timeline-tool-icon','aria-hidden':'true'},tool.icon), h('span',{class:'timeline-tool-label'},tool.label))));
 }
