@@ -291,7 +291,7 @@ app.get('/api/projects/:id/strip.jpg', auth.requireUser, ownProject, (req, res) 
 const ctxOf = (req) => ({ duration: req.project.meta.duration, plugins: req.user.plugins });
 
 app.put('/api/projects/:id/plan', auth.requireUser, ownProject, (req, res) => {
-  const plan = sanitizePlan(req.body.plan, ctxOf(req)); savePlan(req, plan); res.json({ plan });
+  const plan = sanitizePlan(req.body.plan, ctxOf(req)); savePlan(req, plan); res.json({ plan, updated: req.project.updated });
 });
 
 async function fillSilence(req, plan) {
